@@ -92,7 +92,7 @@ object Guide {
             ), NOTE_TYPE_LIST),
 
             note("Morning routine", listOf(
-                t("This is a routine: it unticks itself every day and keeps a streak in the Routines tab. There, swipe its week back to earlier weeks, tap a day to see what you ticked, or tap the calendar button for the whole month. Set one up in Details › Repeat (every day, every week, on chosen days or every few days), or use Details › Untick all."),
+                t("This is a routine: it unticks itself every day and keeps a streak in the Routines tab. There, swipe its week back to earlier weeks, tap a day to see what you ticked (and, for a day that has passed, tap the items to fix what you did that day), or tap the calendar button for the whole month. Set one up in Details › Repeat (every day, every week, on chosen days, every few days or every month; the last two start on a date you pick), or use Details › Untick all."),
                 c("Drink a glass of water"),
                 c("Take the keys"),
                 c("Check the train times"),

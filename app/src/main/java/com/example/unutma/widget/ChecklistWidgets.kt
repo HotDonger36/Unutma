@@ -324,7 +324,7 @@ class StreakWidget : NoteWidgetBase() {
             setTextColor(R.id.w_d_count, color)
             text(R.id.w_d_streak, streak.toString())
             setTextColor(R.id.w_d_streak, color)
-            val unit = if (weekly) "week" else "day"
+            val unit = if (weekly) "week" else if (note.resetMode.startsWith("MONTHLY:")) "month" else "day"
             text(R.id.w_d_streak_unit, if (streak == 1) "$unit streak" else "${unit}s streak")
             setOnClickPendingIntent(R.id.w_d_root, CheckWidgets.open(ctx, 68_000 + widgetId, note.id))
 

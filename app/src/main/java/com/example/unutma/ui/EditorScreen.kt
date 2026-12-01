@@ -753,6 +753,10 @@ private fun MetaLine(
     n.expiresAt?.let { at ->
         parts += { Seg(buildAnnotatedString { withStyle(SpanStyle(color = if (Fmt.isSoon(at, 3)) tint else C.muted)) { append(com.example.unutma.util.Lang.tr("expires ") + Fmt.dayMonth(at)) } }, "Expires ${Fmt.dayMonth(at)}, tap to change", onExpiry) }
     }
+    // When the note was last changed (saved notes only; reminders and other system changes don't count).
+    if (n.id != 0 && n.updatedAt > 0) parts += {
+        Seg(buildAnnotatedString { append(com.example.unutma.util.Lang.tr("edited ") + Fmt.dateTime(n.updatedAt)) }, "Last edited ${Fmt.dateTime(n.updatedAt)}", null)
+    }
     val plain = buildList {
         if (Routines.isRoutine(n)) add(com.example.unutma.util.Lang.tr("repeats: ") + com.example.unutma.util.Lang.tr(Routines.describe(n.resetMode)).lowercase())
         if (n.isLocked) add("locked")

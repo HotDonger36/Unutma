@@ -1,5 +1,17 @@
 # What's new
 
+## 1.4.0
+
+**Notes**
+
+- **See when a note was last changed.** The line under the title now reads like "edited Tue 1 Dec 14:05 · saved". Only changes you make count, not a reminder going off.
+
+**Routines**
+
+- **Pick the start date.** In Details › Repeat, "Every few days" and the new **Every month** both ask for a start date (past or future). Until it arrives the routine isn't due.
+- **Every month.** A routine can come back on the same date each month (a 31st becomes the last day of shorter months). Its streak counts months.
+- **Fix past days.** Tap a past day (in the week strip or the month view) and tick or untick the items to match what you actually did. The day's %, the streak and the best streak update straight away. Today is still changed by ticking the checklist itself.
+
 ## 1.3.0
 
 **Calendar widget**

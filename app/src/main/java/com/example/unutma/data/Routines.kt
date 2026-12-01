@@ -17,7 +17,8 @@ import java.util.TimeZone
  *  • "DAILY"            every day
  *  • "WEEKLY"           once a week (unticks on Monday)
  *  • "DAYS:1,3,5"       on chosen weekdays (1 = Monday … 7 = Sunday); unticks each morning
- *  • "EVERY:3:20400"    every 3 days, counted from day 20400 (a local epoch day)
+ *  • "EVERY:3:20400"    every 3 days, counted from day 20400 (a local epoch day, the start date)
+ *  • "MONTHLY:20400"    once a month, on the same date as day 20400 (the start date); a short month uses its last day
  *
  * How much was ticked each day is kept in Prefs (`progress_<noteId>`, day → percent), which is
  * what the streak, the best streak and the week squares are worked out from.
@@ -47,6 +48,23 @@ object Routines {
 
     fun weekdaysMode(days: Set<Int>) = "DAYS:" + days.sorted().joinToString(",")
     fun everyMode(n: Int, from: Long = today()) = "EVERY:$n:$from"
+    fun monthlyMode(from: Long = today()) = "MONTHLY:$from"
+
+    /** The start date (a local epoch day) of a "MONTHLY" schedule. */
+    fun monthlyFrom(mode: String): Long? =
+        if (mode.startsWith("MONTHLY:")) mode.removePrefix("MONTHLY:").toLongOrNull() ?: 0L else null
+
+    /** The start date of an "EVERY" or "MONTHLY" schedule, if it has one. */
+    fun startDay(mode: String): Long? = every(mode)?.second ?: monthlyFrom(mode)
+
+    private fun calOf(day: Long): Calendar = Calendar.getInstance().apply { timeInMillis = startOf(day) + 12 * 60 * 60 * 1000L }
+    fun dayOfMonth(day: Long): Int = calOf(day).get(Calendar.DAY_OF_MONTH)
+
+    /** Is [day] the day of the month a monthly routine falls on? (31st in a 30-day month → the 30th.) */
+    private fun monthlyOn(dom: Int, day: Long): Boolean {
+        val c = calOf(day)
+        return c.get(Calendar.DAY_OF_MONTH) == minOf(dom, c.getActualMaximum(Calendar.DAY_OF_MONTH))
+    }
 
     fun weekdays(mode: String): Set<Int> =
         if (mode.startsWith("DAYS:")) mode.removePrefix("DAYS:").split(',').mapNotNull { it.toIntOrNull() }.filter { it in 1..7 }.toSet() else emptySet()
@@ -62,7 +80,8 @@ object Routines {
     /** Is the routine due on [day]? (Plain checklists count as every day.) */
     fun isScheduled(mode: String, day: Long): Boolean = when {
         mode.startsWith("DAYS:") -> weekday(day) in weekdays(mode)
-        mode.startsWith("EVERY:") -> every(mode)!!.let { (n, from) -> ((day - from) % n + n) % n == 0L }
+        mode.startsWith("EVERY:") -> every(mode)!!.let { (n, from) -> day >= from && ((day - from) % n + n) % n == 0L }
+        mode.startsWith("MONTHLY:") -> monthlyFrom(mode)!!.let { from -> day >= from && monthlyOn(dayOfMonth(from), day) }
         else -> true
     }
 
@@ -71,8 +90,15 @@ object Routines {
         mode == RESET_DAILY -> "Every day"
         mode == RESET_WEEKLY -> "Every week"
         mode.startsWith("DAYS:") -> weekdays(mode).sorted().joinToString(", ") { DAY_NAMES[it - 1] }.ifEmpty { "No days" }
-        mode.startsWith("EVERY:") -> "Every ${every(mode)?.first ?: 1} days"
+        mode.startsWith("EVERY:") -> "Every ${every(mode)?.first ?: 1} days" + startNote(mode)
+        mode.startsWith("MONTHLY:") -> "Every month (day ${dayOfMonth(monthlyFrom(mode) ?: 0L)})" + startNote(mode)
         else -> "Off"
+    }
+
+    /** " (from 5 Dec)" while the start date is still ahead. */
+    private fun startNote(mode: String): String {
+        val from = startDay(mode) ?: return ""
+        return if (from > today()) " (from ${com.example.unutma.util.Fmt.dayMonth(startOf(from))})" else ""
     }
 
     private val DAYS_EN = listOf("Mon", "Tue", "Wed", "Thu", "Fri", "Sat", "Sun")
@@ -96,6 +122,10 @@ object Routines {
                 val (n, from) = every(mode)!!
                 startOf(today - ((today - from) % n + n) % n)
             }
+            mode.startsWith("MONTHLY:") -> {
+                val dom = dayOfMonth(monthlyFrom(mode) ?: 0L)
+                startOf((0..31).map { today - it }.first { monthlyOn(dom, it) })
+            }
             else -> startOf(today) // daily, and chosen weekdays (a fresh list each day)
         }
     }
@@ -106,6 +136,10 @@ object Routines {
         return when {
             mode == RESET_WEEKLY -> startOf(mondayOf(today) + 7)
             mode.startsWith("EVERY:") -> startOf(dayOf(periodStart(mode, now)) + every(mode)!!.first)
+            mode.startsWith("MONTHLY:") -> {
+                val dom = dayOfMonth(monthlyFrom(mode) ?: 0L)
+                startOf((1..32).map { today + it }.first { monthlyOn(dom, it) })
+            }
             mode.startsWith("DAYS:") -> {
                 val days = weekdays(mode)
                 val next = (1..7).firstOrNull { weekday(today + it) in days } ?: 1
@@ -156,6 +190,27 @@ object Routines {
         val updated = if (pct == 100) days + today else days - today
         if (updated != days) p.setDoneDays(note.id, updated.filter { it > today - 400 }.toSet())
         val best = streak(note.resetMode, history(ctx, note.id), today)
+        if (best > p.bestStreak(note.id)) p.setBestStreak(note.id, best)
+    }
+
+    /**
+     * Changes which items were ticked on a past [day] (for when you forgot to tick them then), and works the
+     * day's %, the streak and the best streak out again. Today is changed by ticking the checklist itself.
+     */
+    fun setTicked(ctx: Context, note: Note, day: Long, items: List<String>) {
+        val total = parseBlocks(note).filterIsInstance<CheckBlock>().count { it.text.isNotBlank() }
+        val pct = if (total == 0) 0 else items.size.coerceAtMost(total) * 100 / total
+        val p = Prefs.get(ctx)
+        val o = try { JSONObject(p.raw("progress_${note.id}") ?: "{}") } catch (_: Exception) { JSONObject() }
+        o.put(day.toString(), pct)
+        p.setRaw("progress_${note.id}", o.toString())
+        val t = try { JSONObject(p.raw("ticks_${note.id}") ?: "{}") } catch (_: Exception) { JSONObject() }
+        t.put(day.toString(), org.json.JSONArray(items))
+        p.setRaw("ticks_${note.id}", t.toString())
+        val days = p.doneDays(note.id)
+        val updated = if (pct == 100) days + day else days - day
+        if (updated != days) p.setDoneDays(note.id, updated)
+        val best = streak(note.resetMode, history(ctx, note.id), today())
         if (best > p.bestStreak(note.id)) p.setBestStreak(note.id, best)
     }
 

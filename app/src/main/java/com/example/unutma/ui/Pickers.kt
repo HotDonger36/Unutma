@@ -131,7 +131,7 @@ fun DateTimePicker(initial: Long, withTime: Boolean, onPicked: (Long) -> Unit, o
         DatePickerDialog(
             onDismissRequest = onDismiss,
             confirmButton = {
-                TextButtonU("Next", {
+                TextButtonU(if (withTime) "Next" else "Set", {
                     val sel = dateState.selectedDateMillis ?: return@TextButtonU
                     val u = Calendar.getInstance(TimeZone.getTimeZone("UTC")).apply { timeInMillis = sel }
                     val t = Triple(u.get(Calendar.YEAR), u.get(Calendar.MONTH), u.get(Calendar.DAY_OF_MONTH))

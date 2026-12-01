@@ -55,6 +55,8 @@ import com.example.unutma.data.stripMarkdown
 import com.example.unutma.ui.theme.C
 import com.example.unutma.ui.theme.Ty
 import com.example.unutma.ui.theme.labelColor
+import com.example.unutma.util.Fmt
+import com.example.unutma.util.Lang
 
 /** Everything a routine row needs, worked out once per note change. */
 data class RoutineInfo(
@@ -137,10 +139,10 @@ fun WeekStrip(
     }
 }
 
-private fun dateOf(day: Long) = SimpleDateFormat("d", Locale.UK).format(Date(Routines.startOf(day)))
+private fun dateOf(day: Long) = SimpleDateFormat("d", Lang.locale).format(Date(Routines.startOf(day)))
 
 private fun daySummary(sq: Routines.DaySquare): String =
-    SimpleDateFormat("EEEE d MMMM", Locale.UK).format(Date(Routines.startOf(sq.day))) + ": " + when {
+    SimpleDateFormat("EEEE d MMMM", Lang.locale).format(Date(Routines.startOf(sq.day))) + ": " + when {
         !sq.scheduled -> "not due"
         sq.future -> "to come"
         else -> "${sq.percent}% done"
@@ -181,33 +183,69 @@ private fun TickBox(color: Color, description: String, onTick: () -> Unit) {
     ) { Box(Modifier.size(16.dp).border(1.dp, color, RoundedCornerShape(4.dp))) }
 }
 
-private fun streakText(r: RoutineInfo): String {
-    val unit = if (r.note.resetMode == RESET_WEEKLY) "week" else "day"
-    val s = if (r.streak == 1) "1 $unit" else "${r.streak} ${unit}s"
-    return if (r.best > r.streak) "$s · best ${r.best}" else s
+private fun streakText(mode: String, streak: Int, best: Int): String {
+    val unit = if (mode == RESET_WEEKLY) "week" else if (mode.startsWith("MONTHLY:")) "month" else "day"
+    val s = if (streak == 1) "1 $unit" else "$streak ${unit}s"
+    return if (best > streak) "$s · best $best" else s
 }
 
-/** What happened on a past day: its %, and which items were ticked. */
+/**
+ * What happened on a day: its %, and which items were ticked. On a past day the routine was due, you can tap
+ * the items to change what you did (for when you forgot to tick them at the time).
+ */
 @Composable
-private fun DayDetailsDialog(r: RoutineInfo, sq: Routines.DaySquare, onDismiss: () -> Unit) {
+private fun DayDetailsDialog(r: RoutineInfo, sq: Routines.DaySquare, onChanged: () -> Unit, onDismiss: () -> Unit) {
     val ctx = LocalContext.current
-    val ticked = remember(r.note.id, sq.day) { Routines.ticked(ctx, r.note.id, sq.day) }
-    UDialog(onDismiss, SimpleDateFormat("EEEE d MMMM", Locale.UK).format(Date(Routines.startOf(sq.day)))) {
+    val names = remember(r.note) {
+        parseBlocks(r.note).filterIsInstance<CheckBlock>().filter { it.text.isNotBlank() }.map { stripMarkdown(it.text).trim() }
+    }
+    val canEdit = !sq.future && sq.day < Routines.today() && sq.scheduled && !r.note.isLocked && names.isNotEmpty()
+    val recorded = remember(r.note.id, sq.day) { Routines.ticked(ctx, r.note.id, sq.day) }
+    val ticked = remember(r.note.id, sq.day) {
+        mutableStateListOf<String>().apply { addAll(recorded ?: if (sq.percent >= 100) names else emptyList()) }
+    }
+    var percent by remember(r.note.id, sq.day) { mutableIntStateOf(sq.percent) }
+    UDialog(onDismiss, SimpleDateFormat("EEEE d MMMM", Lang.locale).format(Date(Routines.startOf(sq.day)))) {
         Column(Modifier.padding(horizontal = 20.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
             Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(12.dp)) {
-                DaySquareBox(sq, r.color, 28.dp)
+                DaySquareBox(sq.copy(percent = percent), r.color, 28.dp)
                 Text(
                     when {
                         !sq.scheduled -> "Not due this day"
                         sq.future -> "Still to come"
-                        else -> "${sq.percent}% done"
+                        else -> "$percent% done"
                     },
                     style = Ty.rowTitle, color = C.fg,
                 )
             }
             when {
                 sq.future -> Unit
-                ticked == null -> Text("Which items were ticked is only kept from version 1.2 on.", style = Ty.rowSub, color = C.muted)
+                canEdit -> {
+                    Text("Tap an item to change what you did that day.", style = Ty.rowSub, color = C.muted)
+                    // The items now in the checklist, then any ticked back then that have since been renamed or removed.
+                    (names + ticked.filter { it !in names }).forEach { t ->
+                        val on = t in ticked
+                        Row(
+                            Modifier.fillMaxWidth().clip(RoundedCornerShape(6.dp))
+                                .clickable(role = Role.Checkbox) {
+                                    if (on) ticked.remove(t) else ticked.add(t)
+                                    Routines.setTicked(ctx, r.note, sq.day, ticked.toList())
+                                    percent = if (names.isEmpty()) 0 else ticked.size.coerceAtMost(names.size) * 100 / names.size
+                                    onChanged()
+                                }
+                                .semantics { contentDescription = (if (on) "Done: " else "Not done: ") + t }
+                                .padding(vertical = 6.dp),
+                            verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(10.dp),
+                        ) {
+                            Box(
+                                Modifier.size(16.dp).clip(RoundedCornerShape(4.dp))
+                                    .then(if (on) Modifier.background(r.color) else Modifier.border(1.dp, r.color, RoundedCornerShape(4.dp))),
+                            )
+                            Text(t, style = Ty.row, color = if (on) C.body else C.muted)
+                        }
+                    }
+                }
+                ticked.isEmpty() && recorded == null -> Text("Which items were ticked is only kept from version 1.2 on.", style = Ty.rowSub, color = C.muted)
                 ticked.isEmpty() -> Text("Nothing was ticked.", style = Ty.rowSub, color = C.muted)
                 else -> ticked.forEach { t ->
                     Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(10.dp)) {
@@ -230,6 +268,9 @@ private fun DayDetailsDialog(r: RoutineInfo, sq: Routines.DaySquare, onDismiss: 
 fun RoutinesScreen(routines: List<RoutineInfo>, onOpen: (Note) -> Unit, onTick: (Note, Int) -> Unit) {
     var dayFor by remember { mutableStateOf<Pair<RoutineInfo, Routines.DaySquare>?>(null) }
     var monthFor by remember { mutableStateOf<RoutineInfo?>(null) }
+    // Bumped when a past day is edited, so the squares, streaks and month view are worked out again.
+    var version by remember { mutableIntStateOf(0) }
+    val screenCtx = LocalContext.current
     Column(Modifier.fillMaxSize().background(C.bg).statusBarsPadding()) {
         Text("Routines", style = Ty.screenTitle, color = C.fg, modifier = Modifier.padding(start = 24.dp, top = 30.dp, bottom = 6.dp))
         Text(
@@ -250,14 +291,16 @@ fun RoutinesScreen(routines: List<RoutineInfo>, onOpen: (Note) -> Unit, onTick: 
                 // Swipe the week back to earlier weeks (0 = this week).
                 var weeksBack by remember(r.note.id) { mutableIntStateOf(0) }
                 val ctx = LocalContext.current
-                val hist = remember(r.note) { Routines.history(ctx, r.note.id) }
+                val hist = remember(r.note, version) { Routines.history(ctx, r.note.id) }
                 val monday = Routines.mondayOf(Routines.today()) - 7L * weeksBack
-                val week = remember(r.note, weeksBack) { Routines.days(r.note.resetMode, hist, monday, 7) }
+                val week = remember(r.note, weeksBack, version) { Routines.days(r.note.resetMode, hist, monday, 7) }
+                val streak = remember(r.note, version) { Routines.streak(r.note.resetMode, hist) }
+                val best = remember(r.note, version) { Routines.best(ctx, r.note) }
                 Column(Modifier.fillMaxWidth().clickable { onOpen(r.note) }.padding(vertical = 14.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
                     Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(10.dp)) {
                         Dot(r.color, 8.dp)
                         Text(r.title, style = Ty.rowTitle, color = C.fg, maxLines = 1, overflow = TextOverflow.Ellipsis, modifier = Modifier.weight(1f))
-                        Text(streakText(r), style = Ty.mono, color = r.color)
+                        Text(streakText(r.note.resetMode, streak, best), style = Ty.mono, color = r.color)
                         IconBtn(UI.Calendar, "Month view", { monthFor = r }, tint = C.muted, iconSize = 16.dp)
                     }
                     Row(verticalAlignment = Alignment.CenterVertically) {
@@ -275,7 +318,7 @@ fun RoutinesScreen(routines: List<RoutineInfo>, onOpen: (Note) -> Unit, onTick: 
                     SwipeWeeks(
                         weeksBack,
                         onChange = { weeksBack = it.coerceAtLeast(0) },
-                        label = if (weeksBack == 0) "This week" else "Week of " + SimpleDateFormat("d MMM", Locale.UK).format(Date(Routines.startOf(monday))),
+                        label = if (weeksBack == 0) "This week" else "Week of " + SimpleDateFormat("d MMM", Lang.locale).format(Date(Routines.startOf(monday))),
                     ) { WeekStrip(week, r.color, Modifier.fillMaxWidth(), onDay = { sq -> dayFor = r to sq }) }
                     Text(Routines.describe(r.note.resetMode), style = Ty.mono, color = C.faint)
                 }
@@ -283,8 +326,10 @@ fun RoutinesScreen(routines: List<RoutineInfo>, onOpen: (Note) -> Unit, onTick: 
             }
         }
     }
-    dayFor?.let { (r, sq) -> DayDetailsDialog(r, sq) { dayFor = null } }
-    monthFor?.let { r -> RoutineMonthSheet(r, onDay = { sq -> dayFor = r to sq }) { monthFor = null } }
+    dayFor?.let { (r, sq) ->
+        DayDetailsDialog(r, sq, onChanged = { version++; com.example.unutma.widget.Widgets.refreshAll(screenCtx) }) { dayFor = null }
+    }
+    monthFor?.let { r -> RoutineMonthSheet(r, version, onDay = { sq -> dayFor = r to sq }) { monthFor = null } }
 }
 
 /**
@@ -328,10 +373,11 @@ private fun SwipeWeeks(page: Int, onChange: (Int) -> Unit, label: String, conten
  */
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
-private fun RoutineMonthSheet(r: RoutineInfo, onDay: (Routines.DaySquare) -> Unit, onDismiss: () -> Unit) {
+private fun RoutineMonthSheet(r: RoutineInfo, version: Int, onDay: (Routines.DaySquare) -> Unit, onDismiss: () -> Unit) {
     val ctx = LocalContext.current
     var monthsBack by remember { mutableIntStateOf(0) }
-    val hist = remember(r.note) { Routines.history(ctx, r.note.id) }
+    val hist = remember(r.note, version) { Routines.history(ctx, r.note.id) }
+    val best = remember(r.note, version) { Routines.best(ctx, r.note) }
     val cal = remember(monthsBack) {
         Calendar.getInstance().apply { set(Calendar.DAY_OF_MONTH, 1); add(Calendar.MONTH, -monthsBack) }
     }
@@ -353,13 +399,13 @@ private fun RoutineMonthSheet(r: RoutineInfo, onDay: (Routines.DaySquare) -> Uni
             Row(verticalAlignment = Alignment.CenterVertically) {
                 IconBtn(UI.Back, "Earlier month", { monthsBack++ }, tint = C.fg, iconSize = 16.dp)
                 Text(
-                    SimpleDateFormat("MMMM yyyy", Locale.UK).format(cal.time),
+                    SimpleDateFormat("MMMM yyyy", Lang.locale).format(cal.time),
                     style = Ty.rowTitle, color = C.fg, textAlign = TextAlign.Center, modifier = Modifier.weight(1f),
                 )
                 IconBtn(UI.Chevron, "Later month", { monthsBack = (monthsBack - 1).coerceAtLeast(0) }, tint = C.fg, enabled = monthsBack > 0, iconSize = 16.dp)
             }
             Row(horizontalArrangement = Arrangement.spacedBy(24.dp)) {
-                Column { Text("BEST STREAK", style = Ty.settingsHeader, color = C.muted); Text("${r.best}", style = Ty.monoValue, color = r.color) }
+                Column { Text("BEST STREAK", style = Ty.settingsHeader, color = C.muted); Text("$best", style = Ty.monoValue, color = r.color) }
                 Column { Text("MONTH AVERAGE", style = Ty.settingsHeader, color = C.muted); Text(avg?.let { "$it%" } ?: "–", style = Ty.monoValue, color = r.color) }
             }
             SwipeWeeks(monthsBack, onChange = { monthsBack = it.coerceAtLeast(0) }, label = "Swipe for other months") {
@@ -397,12 +443,15 @@ private fun RoutineMonthSheet(r: RoutineInfo, onDay: (Routines.DaySquare) -> Uni
 
 // ─── Picking a schedule ──────────────────────────────────────────────────────
 
-/** Details › Repeat: off, every day, every week, on chosen weekdays, or every N days. */
+/** Details › Repeat: off, every day, every week, on chosen weekdays, every N days, or every month (the last two from a start date). */
 @Composable
 fun RoutineDialog(mode: String, onPick: (String) -> Unit, onDismiss: () -> Unit) {
     var kind by remember { mutableStateOf(when {
-        mode.startsWith("DAYS:") -> "DAYS"; mode.startsWith("EVERY:") -> "EVERY"; else -> mode
+        mode.startsWith("DAYS:") -> "DAYS"; mode.startsWith("EVERY:") -> "EVERY"; mode.startsWith("MONTHLY:") -> "MONTHLY"; else -> mode
     }) }
+    // The date an "every few days" or monthly routine starts counting from.
+    var start by remember { mutableLongStateOf(Routines.startDay(mode) ?: Routines.today()) }
+    var startPicker by remember { mutableStateOf(false) }
     var days by remember { mutableStateOf(Routines.weekdays(mode).ifEmpty { setOf(1, 2, 3, 4, 5) }) }
     var every by remember { mutableIntStateOf(Routines.every(mode)?.first ?: 2) }
     UDialog(onDismiss, "Repeat") {
@@ -410,7 +459,7 @@ fun RoutineDialog(mode: String, onPick: (String) -> Unit, onDismiss: () -> Unit)
             "A routine unticks its boxes when it's due again, and keeps a streak of the days you finish it.",
             style = Ty.rowSub, color = C.muted, modifier = Modifier.padding(horizontal = 20.dp, vertical = 4.dp),
         )
-        listOf(RESET_NONE to "Off", RESET_DAILY to "Every day", RESET_WEEKLY to "Every week (unticks on Monday)", "DAYS" to "On chosen days", "EVERY" to "Every few days")
+        listOf(RESET_NONE to "Off", RESET_DAILY to "Every day", RESET_WEEKLY to "Every week (unticks on Monday)", "DAYS" to "On chosen days", "EVERY" to "Every few days", "MONTHLY" to "Every month")
             .forEach { (k, name) -> DialogRow(name, { kind = k }, if (kind == k) UI.Tick else null, iconTint = C.accent) }
         if (kind == "DAYS") Row(Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 6.dp), horizontalArrangement = Arrangement.SpaceBetween) {
             for (d in 1..7) {
@@ -429,7 +478,20 @@ fun RoutineDialog(mode: String, onPick: (String) -> Unit, onDismiss: () -> Unit)
             IconBtn(UI.Minus, "Fewer days", { every = (every - 1).coerceAtLeast(2) }, iconSize = 16.dp)
             Text("$every", style = Ty.monoValue, color = C.fg)
             IconBtn(UI.PlusBold, "More days", { every = (every + 1).coerceAtMost(30) }, iconSize = 16.dp)
-            Text("days, from today", style = Ty.row, color = C.fg)
+            Text("days", style = Ty.row, color = C.fg)
+        }
+        if (kind == "EVERY" || kind == "MONTHLY") {
+            Row(
+                Modifier.fillMaxWidth().clickable(role = Role.Button) { startPicker = true }.padding(horizontal = 20.dp, vertical = 10.dp),
+                verticalAlignment = Alignment.CenterVertically,
+            ) {
+                Text("Starts", style = Ty.row, color = C.fg, modifier = Modifier.weight(1f))
+                Text(Fmt.date(Routines.startOf(start)), style = Ty.monoValue, color = C.accent)
+            }
+            if (kind == "MONTHLY") Text(
+                "Comes back on day ${Routines.dayOfMonth(start)} of every month (the last day of shorter months).",
+                style = Ty.rowSub, color = C.muted, modifier = Modifier.padding(horizontal = 20.dp, vertical = 2.dp),
+            )
         }
         Row(Modifier.fillMaxWidth().padding(horizontal = 8.dp, vertical = 4.dp)) {
             Spacer(Modifier.weight(1f))
@@ -437,11 +499,16 @@ fun RoutineDialog(mode: String, onPick: (String) -> Unit, onDismiss: () -> Unit)
             TextButtonU("Save", {
                 val picked = when (kind) {
                     "DAYS" -> if (days.isEmpty()) RESET_NONE else Routines.weekdaysMode(days)
-                    "EVERY" -> if (mode.startsWith("EVERY:") && Routines.every(mode)?.first == every) mode else Routines.everyMode(every)
+                    "EVERY" -> Routines.everyMode(every, start)
+                    "MONTHLY" -> Routines.monthlyMode(start)
                     else -> kind
                 }
                 onPick(picked); onDismiss()
             })
         }
     }
+    if (startPicker) DateTimePicker(
+        initial = Routines.startOf(start), withTime = false,
+        onPicked = { start = Routines.dayOf(it); startPicker = false }, onDismiss = { startPicker = false },
+    )
 }

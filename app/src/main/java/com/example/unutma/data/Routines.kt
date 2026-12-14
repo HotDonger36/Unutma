@@ -2,6 +2,7 @@ package com.example.unutma.data
 
 import android.content.Context
 import com.example.unutma.Note
+import com.example.unutma.R
 import com.example.unutma.RESET_DAILY
 import com.example.unutma.RESET_NONE
 import com.example.unutma.RESET_WEEKLY
@@ -83,32 +84,29 @@ object Routines {
     }
 
     fun describe(mode: String): String = when {
-        mode == RESET_NONE -> "Off"
-        mode == RESET_DAILY -> "Every day"
-        mode == RESET_WEEKLY -> "Every week"
-        mode.startsWith("DAYS:") -> weekdays(mode).sorted().joinToString(", ") { DAY_NAMES[it - 1] }.ifEmpty { "No days" }
-        mode.startsWith("EVERY:") -> "Every ${every(mode)?.first ?: 1} days" + startNote(mode)
-        mode.startsWith("MONTHLY:") -> "Every month (day ${dayOfMonth(monthlyFrom(mode) ?: 0L)})" + startNote(mode)
-        else -> "Off"
+        mode == RESET_NONE -> Lang.str(R.string.off)
+        mode == RESET_DAILY -> Lang.str(R.string.every_day)
+        mode == RESET_WEEKLY -> Lang.str(R.string.every_week)
+        mode.startsWith("DAYS:") -> weekdays(mode).sorted().joinToString(", ") { DAY_NAMES[it - 1] }.ifEmpty { Lang.str(R.string.no_days) }
+        mode.startsWith("EVERY:") -> Lang.str(R.string.every_n_days, every(mode)?.first ?: 1) + startNote(mode)
+        mode.startsWith("MONTHLY:") -> Lang.str(R.string.every_month_day, dayOfMonth(monthlyFrom(mode) ?: 0L)) + startNote(mode)
+        else -> Lang.str(R.string.off)
     }
 
     /** " (from 5 Dec)" while the start date is still ahead. */
     private fun startNote(mode: String): String {
         val from = startDay(mode) ?: return ""
-        return if (from > today()) " (from ${Fmt.dayMonth(startOf(from))})" else ""
+        return if (from > today()) Lang.str(R.string.from_date_note, Fmt.dayMonth(startOf(from))) else ""
     }
 
-    private val DAYS_EN = listOf("Mon", "Tue", "Wed", "Thu", "Fri", "Sat", "Sun")
-    private val DAYS_PT = listOf("Seg", "Ter", "Qua", "Qui", "Sex", "Sáb", "Dom")
-    val DAY_NAMES: List<String> get() = if (Lang.isPt) DAYS_PT else DAYS_EN
+    /** Short weekday names, Monday first ("Mon", "Seg"). */
+    val DAY_NAMES: List<String> get() = Lang.array(R.array.weekdays_short)
 
     /** One letter for a weekday square (1 = Monday). */
-    fun dayLetter(day: Int): String =
-        if (Lang.isPt) listOf("S", "T", "Q", "Q", "S", "S", "D")[day - 1] else DAYS_EN[day - 1].take(1)
+    fun dayLetter(day: Int): String = Lang.array(R.array.weekday_letters).getOrElse(day - 1) { "" }
 
     /** Two characters for the weekday picker (1 = Monday). */
-    fun dayShort2(day: Int): String =
-        if (Lang.isPt) listOf("2ª", "3ª", "4ª", "5ª", "6ª", "Sá", "Do")[day - 1] else DAYS_EN[day - 1].take(2)
+    fun dayShort2(day: Int): String = Lang.array(R.array.weekdays_two).getOrElse(day - 1) { "" }
 
     /** When the current period began (the boxes were last unticked), as epoch ms. */
     fun periodStart(mode: String, now: Long): Long {

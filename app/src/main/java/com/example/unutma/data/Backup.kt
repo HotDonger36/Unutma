@@ -4,7 +4,9 @@ import android.content.Context
 import android.net.Uri
 import com.example.unutma.Label
 import com.example.unutma.Note
+import com.example.unutma.R
 import com.example.unutma.media.AppFiles
+import com.example.unutma.util.Lang
 import com.example.unutma.widget.Widgets
 import org.json.JSONArray
 import org.json.JSONObject
@@ -138,9 +140,9 @@ object Backup {
                     }
                 }
             }
-        } ?: throw IllegalArgumentException("Couldn't open that file.")
-        val root = JSONObject(json ?: throw IllegalArgumentException("That isn't an Unutma backup."))
-        if (root.optString("format") != FORMAT) throw IllegalArgumentException("That isn't an Unutma backup.")
+        } ?: throw IllegalArgumentException(Lang.str(R.string.couldnt_open_that_file))
+        val root = JSONObject(json ?: throw IllegalArgumentException(Lang.str(R.string.that_isnt_an_unutma_backup)))
+        if (root.optString("format") != FORMAT) throw IllegalArgumentException(Lang.str(R.string.that_isnt_an_unutma_backup))
 
         // Labels: reuse one with the same name, otherwise add it.
         val existingLabels = Repo.labels(ctx).all().toMutableList()

@@ -7,10 +7,12 @@ import com.example.unutma.NOTE_TYPE_LIST
 import com.example.unutma.NOTE_TYPE_TEXT
 import com.example.unutma.Note
 import com.example.unutma.NoteDatabase
+import com.example.unutma.R
 import com.example.unutma.RESET_NONE
 import com.example.unutma.notify.Alarms
 import com.example.unutma.notify.Notifier
 import com.example.unutma.util.DateDetector
+import com.example.unutma.util.Lang
 import com.example.unutma.util.logWarn
 import com.example.unutma.widget.Widgets
 import kotlinx.coroutines.CoroutineExceptionHandler
@@ -357,7 +359,7 @@ object Repo {
             val title = when {
                 listMatch == null -> ""
                 prefix.isNotEmpty() -> "${prefix.replaceFirstChar { it.uppercase() }} list"
-                else -> "List"
+                else -> Lang.str(R.string.list)
             }
             Note(title = title, type = NOTE_TYPE_LIST, description = serializeBlocks(items.ifEmpty { listOf(CheckBlock()) }))
         } else {

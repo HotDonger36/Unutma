@@ -1,7 +1,9 @@
 package com.example.unutma.ui
 
+import androidx.annotation.StringRes
 import com.example.unutma.Label
 import com.example.unutma.Note
+import com.example.unutma.R
 import com.example.unutma.data.Block
 import com.example.unutma.data.SortOrder
 import com.example.unutma.data.checkProgress
@@ -26,15 +28,15 @@ class NoteRow(val note: Note, val blocks: List<Block>) {
 }
 
 /** The search filter chips. */
-enum class NoteFilter(val label: String, val test: (NoteRow) -> Boolean) {
-    LISTS("Checklists", { it.blocks.hasChecks() }),
-    TEXT("Text", { it.blocks.hasText() }),
-    REMINDERS("Reminders", { it.note.reminderAt != null }),
-    DATES("Dates", { it.note.countdownAt != null || it.note.expiresAt != null }),
-    IMAGES("Images", { it.blocks.hasImage() }),
-    VOICE("Voice", { it.blocks.hasAudio() }),
-    BAR("In notification bar", { it.note.pinnedToBar }),
-    LOCKED("Locked", { it.note.isLocked }),
+enum class NoteFilter(@StringRes val label: Int, val test: (NoteRow) -> Boolean) {
+    LISTS(R.string.checklists, { it.blocks.hasChecks() }),
+    TEXT(R.string.text, { it.blocks.hasText() }),
+    REMINDERS(R.string.reminders, { it.note.reminderAt != null }),
+    DATES(R.string.dates, { it.note.countdownAt != null || it.note.expiresAt != null }),
+    IMAGES(R.string.images, { it.blocks.hasImage() }),
+    VOICE(R.string.voice, { it.blocks.hasAudio() }),
+    BAR(R.string.in_notification_bar, { it.note.pinnedToBar }),
+    LOCKED(R.string.locked, { it.note.isLocked }),
 }
 
 /** One section of the list: the notes without a label ([label] null, key "none"), or one label's ("l<id>"). */

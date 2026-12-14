@@ -116,12 +116,12 @@ class MainActivity : ComponentActivity() {
     fun unlock(onSuccess: () -> Unit) {
         val km = getSystemService(KeyguardManager::class.java)
         if (!km.isDeviceSecure) {
-            Toast.makeText(this, Lang.tr("Set a screen lock on your phone to protect locked notes."), Toast.LENGTH_LONG).show()
+            Toast.makeText(this, Lang.str(R.string.set_a_screen_lock_on_your_phone_to_protect), Toast.LENGTH_LONG).show()
             onSuccess(); return
         }
         if (Build.VERSION.SDK_INT >= 30) {
             val prompt = BiometricPrompt.Builder(this)
-                .setTitle("Unlock note")
+                .setTitle(Lang.str(R.string.unlock_note))
                 // Strong biometrics (or the screen lock) — weak face unlock can't open the encryption key.
                 .setAllowedAuthenticators(BiometricManager.Authenticators.BIOMETRIC_STRONG or BiometricManager.Authenticators.DEVICE_CREDENTIAL)
                 .build()
@@ -130,7 +130,7 @@ class MainActivity : ComponentActivity() {
             })
         } else {
             @Suppress("DEPRECATION")
-            val i = km.createConfirmDeviceCredentialIntent("Unlock note", null)
+            val i = km.createConfirmDeviceCredentialIntent(Lang.str(R.string.unlock_note), null)
             if (i == null) { onSuccess(); return }
             onUnlocked = onSuccess
             credentialLauncher.launch(i)
@@ -149,7 +149,7 @@ fun UnutmaApp(settings: Settings, incoming: MutableState<Intent?>, unlock: (() -
     val labels by vm.labels.collectAsState()
     var newEventRequested by remember { mutableStateOf(false) }
     fun toast(text: String, long: Boolean = false) =
-        Toast.makeText(ctx, Lang.tr(text), if (long) Toast.LENGTH_LONG else Toast.LENGTH_SHORT).show()
+        Toast.makeText(ctx, text, if (long) Toast.LENGTH_LONG else Toast.LENGTH_SHORT).show()
 
     /** Locked notes ask for the fingerprint or screen lock first. */
     fun open(note: Note) {
@@ -163,16 +163,16 @@ fun UnutmaApp(settings: Settings, incoming: MutableState<Intent?>, unlock: (() -
     fun talk() {
         val i = Intent(RecognizerIntent.ACTION_RECOGNIZE_SPEECH)
             .putExtra(RecognizerIntent.EXTRA_LANGUAGE_MODEL, RecognizerIntent.LANGUAGE_MODEL_FREE_FORM)
-            .putExtra(RecognizerIntent.EXTRA_PROMPT, Lang.tr("Say a note — or “shopping list eggs, milk and bread”"))
-        try { speech.launch(i) } catch (_: ActivityNotFoundException) { toast("Speech recognition isn't available on this phone.", long = true) }
+            .putExtra(RecognizerIntent.EXTRA_PROMPT, Lang.str(R.string.say_a_note_or_shopping_list_eggs_milk_and))
+        try { speech.launch(i) } catch (_: ActivityNotFoundException) { toast(Lang.str(R.string.speech_recognition_isnt_available_on_this), long = true) }
     }
 
     fun feedback() {
         val i = Intent(Intent.ACTION_SENDTO).apply {
             data = Uri.parse("mailto:")
-            putExtra(Intent.EXTRA_SUBJECT, "Unutma – feedback")
+            putExtra(Intent.EXTRA_SUBJECT, Lang.str(R.string.unutma_feedback))
         }
-        try { ctx.startActivity(i) } catch (_: ActivityNotFoundException) { toast("No email app found.") }
+        try { ctx.startActivity(i) } catch (_: ActivityNotFoundException) { toast(Lang.str(R.string.no_email_app_found)) }
     }
 
     // Widgets and notifications. Collected (not keyed on the intent) so clearing `incoming` can't cancel
@@ -224,7 +224,7 @@ fun UnutmaApp(settings: Settings, incoming: MutableState<Intent?>, unlock: (() -
                         onReorderLabels = vm::reorderLabels,
                         onSortCustom = {
                             Prefs.get(ctx).update { it.copy(sortOrder = SortOrder.CUSTOM) }
-                            toast("Sorted by your order now. Change it in Settings › Sort order.")
+                            toast(Lang.str(R.string.sorted_by_your_order_now_change_it_in))
                         },
                         onLabels = { vm.push(Route.Labels(create = labels.isEmpty())) },
                         onSettings = { vm.push(Route.Settings) },
@@ -235,7 +235,7 @@ fun UnutmaApp(settings: Settings, incoming: MutableState<Intent?>, unlock: (() -
                             val chosen = notes.filter { it.id in ids }
                             if (chosen.isNotEmpty() && chosen.all { it.isLocked }) {
                                 // Unlocking needs the fingerprint / screen lock first (it also lets the notes be decrypted).
-                                unlock { vm.unlock(ids) { ok -> if (!ok) toast("Some notes couldn't be unlocked. Try again.", long = true) } }
+                                unlock { vm.unlock(ids) { ok -> if (!ok) toast(Lang.str(R.string.some_notes_couldnt_be_unlocked_try_again), long = true) } }
                             } else vm.lock(ids)
                         },
                         onArchiveNotes = vm::archive,

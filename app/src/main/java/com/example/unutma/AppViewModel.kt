@@ -8,6 +8,7 @@ import androidx.compose.runtime.setValue
 import androidx.lifecycle.AndroidViewModel
 import androidx.lifecycle.SavedStateHandle
 import androidx.lifecycle.viewModelScope
+import com.example.unutma.data.Prefs
 import com.example.unutma.data.Repo
 import com.example.unutma.data.parseBlocks
 import com.example.unutma.ui.EditorTarget
@@ -16,6 +17,8 @@ import com.example.unutma.ui.NoteRow
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.flow.SharingStarted
 import kotlinx.coroutines.flow.StateFlow
+import kotlinx.coroutines.flow.combine
+import kotlinx.coroutines.flow.distinctUntilChanged
 import kotlinx.coroutines.flow.flowOn
 import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.flow.stateIn
@@ -51,9 +54,13 @@ class AppViewModel(app: Application, private val saved: SavedStateHandle) : Andr
     val labels: StateFlow<List<Label>> = Repo.labels(app).observeAll()
         .stateIn(viewModelScope, SharingStarted.Eagerly, emptyList())
 
-    /** The notes list's rows: each note's body is read once, off the main thread, when it changes. */
-    val rows: StateFlow<List<NoteRow>> = notes
-        .map { list -> list.map { NoteRow(it, parseBlocks(it)) } }
+    /**
+     * The notes list's rows: each note's body is read once, off the main thread, when it changes.
+     * Also worked out again when the language changes, since previews can hold app texts ("All done").
+     */
+    val rows: StateFlow<List<NoteRow>> = combine(notes, Prefs.get(app).state.map { it.language }.distinctUntilChanged()) { list, _ ->
+        list.map { NoteRow(it, parseBlocks(it)) }
+    }
         .flowOn(Dispatchers.Default)
         .stateIn(viewModelScope, SharingStarted.Eagerly, emptyList())
 

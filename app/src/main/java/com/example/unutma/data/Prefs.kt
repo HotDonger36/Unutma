@@ -1,37 +1,50 @@
 package com.example.unutma.data
 
 import android.content.Context
+import androidx.annotation.StringRes
+import com.example.unutma.R
 import com.example.unutma.util.Lang
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 
-enum class ThemeMode(val label: String) { DARK("Dark"), LIGHT("Light"), SYSTEM("System") }
+// Settings choices keep their name as a string resource ([label]), so they show in the chosen language.
 
-/** The language of the app's own texts. */
-enum class AppLanguage(val label: String) { ENGLISH("English"), PORTUGUESE("Português (Portugal)") }
-
-enum class SortOrder(val label: String) {
-    NEWEST("Newest first"),
-    OLDEST("Oldest first"),
-    TITLE_AZ("Title A–Z"),
-    TITLE_ZA("Title Z–A"),
-    UPCOMING("Coming up first"),
-    CUSTOM("My order (drag notes)"),
+enum class ThemeMode(@StringRes val label: Int) {
+    DARK(R.string.dark), LIGHT(R.string.light), SYSTEM(R.string.system);
+    val text: String get() = Lang.str(label)
 }
 
-enum class TextSize(val label: String, val scale: Float) {
-    SMALL("Small", 0.9f), MEDIUM("Medium", 1f), LARGE("Large", 1.15f)
+/** The language of the app's own texts. Each is named in its own language, whichever is chosen. */
+enum class AppLanguage(val text: String) { ENGLISH("English"), PORTUGUESE("Português (Portugal)") }
+
+enum class SortOrder(@StringRes val label: Int) {
+    NEWEST(R.string.newest_first),
+    OLDEST(R.string.oldest_first),
+    TITLE_AZ(R.string.title_a_z),
+    TITLE_ZA(R.string.title_z_a),
+    UPCOMING(R.string.coming_up_first),
+    CUSTOM(R.string.my_order_drag_notes);
+    val text: String get() = Lang.str(label)
 }
 
-/** How long a deleted note waits in the archive before it is removed for good. */
-val ARCHIVE_OPTIONS: List<Pair<Int, String>> = listOf(
-    1 to "1 day", 3 to "3 days", 7 to "1 week", 14 to "2 weeks", 30 to "1 month", ARCHIVE_FOREVER to "Forever",
-)
+enum class TextSize(@StringRes val label: Int, val scale: Float) {
+    SMALL(R.string.small, 0.9f), MEDIUM(R.string.medium, 1f), LARGE(R.string.large, 1.15f);
+    val text: String get() = Lang.str(label)
+}
 
 /** archiveDays value meaning "never remove deleted notes". */
 const val ARCHIVE_FOREVER = 0
 
-fun archiveLabel(days: Int): String = ARCHIVE_OPTIONS.firstOrNull { it.first == days }?.second ?: "$days days"
+/** How long a deleted note waits in Recently deleted before it is removed for good, in days. */
+val ARCHIVE_OPTIONS: List<Int> = listOf(1, 3, 7, 14, 30, ARCHIVE_FOREVER)
+
+/** "1 day", "2 weeks", "1 month", "Forever". */
+fun archiveLabel(days: Int): String = when {
+    days == ARCHIVE_FOREVER -> Lang.str(R.string.forever)
+    days % 30 == 0 -> Lang.plural(R.plurals.months, days / 30)
+    days % 7 == 0 -> Lang.plural(R.plurals.weeks, days / 7)
+    else -> Lang.plural(R.plurals.days, days)
+}
 
 data class Settings(
     val themeMode: ThemeMode = ThemeMode.DARK,   // the app starts in dark mode
@@ -97,8 +110,9 @@ class Prefs private constructor(context: Context) {
             .putString("app_language", s.language.name)
             .putBoolean("pin_expanded", s.pinExpanded)
             .apply()
-        _state.value = s
+        // Switch the language first, so whatever reacts to the new settings already reads the new texts.
         if (s.language != before) Lang.set(s.language)
+        _state.value = s
     }
 
     fun flag(key: String): Boolean = sp.getBoolean(key, false)
@@ -167,8 +181,9 @@ class Prefs private constructor(context: Context) {
             else -> e.putString(k, v.toString())
         }
         e.commit()
-        _state.value = load()
-        Lang.set(_state.value.language)
+        val loaded = load()
+        Lang.set(loaded.language)
+        _state.value = loaded
     }
 
     /** Plain string values (routine progress is kept as a small JSON object). null removes it. */

@@ -1,6 +1,7 @@
 package com.example.unutma.ui
 
 import androidx.compose.foundation.layout.*
+import androidx.compose.material3.Text
 import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -11,9 +12,11 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.DpOffset
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import com.example.unutma.R
 import com.example.unutma.media.VoiceRecorder
 import com.example.unutma.ui.theme.C
 import com.example.unutma.ui.theme.Ty
+import com.example.unutma.util.Lang
 import kotlinx.coroutines.delay
 
 /** Back, Undo, Redo and the ⋯ menu (Share, Archive, Delete). Everything else about the note is in Details. */
@@ -21,16 +24,16 @@ import kotlinx.coroutines.delay
 internal fun EditorTopBar(s: EditorState, onBack: () -> Unit, onShare: () -> Unit, onArchive: () -> Unit, onDelete: () -> Unit) {
     var moreMenu by remember { mutableStateOf(false) }
     Row(Modifier.fillMaxWidth().padding(horizontal = 12.dp, vertical = 8.dp), verticalAlignment = Alignment.CenterVertically) {
-        IconBtn(UI.Back, "Back to notes", onBack, tint = C.fg)
+        IconBtn(UI.Back, Lang.str(R.string.back_to_notes), onBack, tint = C.fg)
         Spacer(Modifier.weight(1f))
-        IconBtn(UI.Undo, "Undo", { s.undo() }, tint = C.fg, enabled = s.canUndo, iconSize = 18.dp)
-        IconBtn(UI.Redo, "Redo", { s.redo() }, tint = C.fg, enabled = s.canRedo, iconSize = 18.dp)
+        IconBtn(UI.Undo, Lang.str(R.string.undo), { s.undo() }, tint = C.fg, enabled = s.canUndo, iconSize = 18.dp)
+        IconBtn(UI.Redo, Lang.str(R.string.redo), { s.redo() }, tint = C.fg, enabled = s.canRedo, iconSize = 18.dp)
         Box {
-            IconBtn(UI.More, "More options", { moreMenu = true }, tint = C.fg, iconSize = 18.dp)
+            IconBtn(UI.More, Lang.str(R.string.more_options), { moreMenu = true }, tint = C.fg, iconSize = 18.dp)
             UMenu(moreMenu, { moreMenu = false }, DpOffset((-4).dp, 4.dp)) {
-                UMenuItem("Share", { moreMenu = false; onShare() }, UI.Share)
-                UMenuItem("Archive", { moreMenu = false; onArchive() }, UI.Archive)
-                UMenuItem("Delete", { moreMenu = false; onDelete() }, UI.Trash, iconTint = C.danger, color = C.danger)
+                UMenuItem(Lang.str(R.string.share), { moreMenu = false; onShare() }, UI.Share)
+                UMenuItem(Lang.str(R.string.archive), { moreMenu = false; onArchive() }, UI.Archive)
+                UMenuItem(Lang.str(R.string.delete), { moreMenu = false; onDelete() }, UI.Trash, iconTint = C.danger, color = C.danger)
             }
         }
     }
@@ -63,8 +66,8 @@ internal fun EditorBottomBar(
             Dot(C.danger, 8.dp)
             Spacer(Modifier.width(10.dp))
             Text("Recording  %d:%02d".format(secs / 60, secs % 60), style = Ty.monoValue, color = C.fg, modifier = Modifier.weight(1f))
-            TextButtonU("Cancel", { recorder.cancel() }, color = C.muted)
-            TextButtonU("Done", { recorder.finish() })
+            TextButtonU(Lang.str(R.string.cancel), { recorder.cancel() }, color = C.muted)
+            TextButtonU(Lang.str(R.string.done), { recorder.finish() })
         }
         return
     }
@@ -76,22 +79,22 @@ internal fun EditorBottomBar(
             horizontalArrangement = Arrangement.SpaceEvenly,
             verticalAlignment = Alignment.CenterVertically,
         ) {
-            IconBtn(UI.Image, "Add image", insert.addImage, tint = C.muted, iconSize = 18.dp)
-            IconBtn(UI.Mic, "Voice note", insert.recordVoice, tint = C.muted, iconSize = 18.dp)
-            IconBtn(UI.Link, "Link a note", insert.linkNote, tint = C.muted, iconSize = 18.dp)
-            IconBtn(UI.Checkbox, "Checklist", { s.toggleChecklistAtFocus() }, tint = C.muted, iconSize = 18.dp)
+            IconBtn(UI.Image, Lang.str(R.string.add_image), insert.addImage, tint = C.muted, iconSize = 18.dp)
+            IconBtn(UI.Mic, Lang.str(R.string.voice_note), insert.recordVoice, tint = C.muted, iconSize = 18.dp)
+            IconBtn(UI.Link, Lang.str(R.string.link_a_note), insert.linkNote, tint = C.muted, iconSize = 18.dp)
+            IconBtn(UI.Checkbox, Lang.str(R.string.checklist), { s.toggleChecklistAtFocus() }, tint = C.muted, iconSize = 18.dp)
         }
         null -> Unit
     }
     Row(Modifier.fillMaxWidth().padding(horizontal = 6.dp, vertical = 2.dp), verticalAlignment = Alignment.CenterVertically) {
-        ToolTabButton("Text", UI.Text, toolTab == ToolTab.TEXT, tint, Modifier.weight(1f)) {
+        ToolTabButton(Lang.str(R.string.text), UI.Text, toolTab == ToolTab.TEXT, tint, Modifier.weight(1f)) {
             toolTab = if (toolTab == ToolTab.TEXT) null else ToolTab.TEXT
         }
-        ToolTabButton("Insert", UI.Plus, toolTab == ToolTab.INSERT, tint, Modifier.weight(1f)) {
+        ToolTabButton(Lang.str(R.string.insert), UI.Plus, toolTab == ToolTab.INSERT, tint, Modifier.weight(1f)) {
             toolTab = if (toolTab == ToolTab.INSERT) null else ToolTab.INSERT
         }
-        ToolTabButton("Remind", UI.Bell, false, tint, Modifier.weight(1f), dot = s.note.reminderAt != null, onClick = onRemind)
-        ToolTabButton("Details", UI.Sliders, detailsOpen, tint, Modifier.weight(1f), onClick = onDetails)
+        ToolTabButton(Lang.str(R.string.remind), UI.Bell, false, tint, Modifier.weight(1f), dot = s.note.reminderAt != null, onClick = onRemind)
+        ToolTabButton(Lang.str(R.string.details), UI.Sliders, detailsOpen, tint, Modifier.weight(1f), onClick = onDetails)
     }
 }
 
@@ -103,23 +106,23 @@ private fun TextTools(s: EditorState, tint: Color) {
         horizontalArrangement = Arrangement.SpaceBetween,
         verticalAlignment = Alignment.CenterVertically,
     ) {
-        ToolText("B", "Bold", TextStyle(fontWeight = FontWeight.SemiBold, fontSize = 16.sp)) { s.wrap("**") }
-        ToolText("I", "Italic", TextStyle(fontStyle = FontStyle.Italic, fontSize = 16.sp)) { s.wrap("*") }
+        ToolText("B", Lang.str(R.string.bold), TextStyle(fontWeight = FontWeight.SemiBold, fontSize = 16.sp)) { s.wrap("**") }
+        ToolText("I", Lang.str(R.string.italic), TextStyle(fontStyle = FontStyle.Italic, fontSize = 16.sp)) { s.wrap("*") }
         val level = s.headingLevelAtFocus()
         var headingMenu by remember { mutableStateOf(false) }
         Box {
-            ToolText(if (level == 0) "H" else "H$level", "Heading: " + (if (level == 0) "off" else "size $level") + ". Tap to change, hold to choose",
+            ToolText(if (level == 0) "H" else "H$level", if (level == 0) Lang.str(R.string.heading_button_off) else Lang.str(R.string.heading_button_size, level),
                 TextStyle(fontWeight = FontWeight.SemiBold, fontSize = 15.sp), active = level > 0, activeColor = tint,
                 onLongClick = { headingMenu = true }) { s.cycleHeading() }
             UMenu(headingMenu, { headingMenu = false }) {
-                listOf(0 to "Normal text", 1 to "H1  Large heading", 2 to "H2  Medium heading", 3 to "H3  Small heading").forEach { (lv, name) ->
+                listOf(0 to Lang.str(R.string.normal_text), 1 to Lang.str(R.string.h1_large_heading), 2 to Lang.str(R.string.h2_medium_heading), 3 to Lang.str(R.string.h3_small_heading)).forEach { (lv, name) ->
                     UMenuItem(name, { headingMenu = false; s.setHeading(lv) },
                         color = if (lv == level) tint else C.fg, trailing = if (lv == level) "✓" else null)
                 }
             }
         }
-        IconBtn(UI.Numbered, "Numbered list", { s.toggleNumbered() }, tint = C.muted, iconSize = 18.dp)
-        IconBtn(UI.Checkbox, "Checklist", { s.toggleChecklistAtFocus() }, tint = C.muted, iconSize = 18.dp)
+        IconBtn(UI.Numbered, Lang.str(R.string.numbered_list), { s.toggleNumbered() }, tint = C.muted, iconSize = 18.dp)
+        IconBtn(UI.Checkbox, Lang.str(R.string.checklist), { s.toggleChecklistAtFocus() }, tint = C.muted, iconSize = 18.dp)
     }
 }
 

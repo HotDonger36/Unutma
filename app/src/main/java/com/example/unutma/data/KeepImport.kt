@@ -6,6 +6,7 @@ import com.example.unutma.Label
 import com.example.unutma.NOTE_TYPE_LIST
 import com.example.unutma.NOTE_TYPE_TEXT
 import com.example.unutma.Note
+import com.example.unutma.R
 import com.example.unutma.media.AppFiles
 import com.example.unutma.ui.theme.LABEL_COLOURS
 import com.example.unutma.util.Lang
@@ -54,8 +55,8 @@ object KeepImport {
                     }
                 }
             }
-        } ?: throw IllegalArgumentException("Couldn't open that file.")
-        if (notesJson.isEmpty()) throw IllegalArgumentException("No Keep notes in that zip. Export Keep from takeout.google.com and pick the .zip it gives you.")
+        } ?: throw IllegalArgumentException(Lang.str(R.string.couldnt_open_that_file))
+        if (notesJson.isEmpty()) throw IllegalArgumentException(Lang.str(R.string.no_keep_notes))
 
         val labels = Repo.labels(ctx).all().toMutableList()
         val have = Repo.notes(ctx).all().map { it.title to it.createdAt }.toHashSet()
@@ -129,21 +130,12 @@ object KeepImport {
     }
 
     /** "Imported 84 notes (12 checklists). 3 already here, 5 in Keep's trash skipped." */
-    fun summary(r: Result): String = if (Lang.isPt) buildString {
-        append("Importadas ${r.notes} ${if (r.notes == 1) "nota" else "notas"}")
-        if (r.checklists > 0) append(" (${r.checklists} ${if (r.checklists == 1) "lista" else "listas"})")
-        append(".")
-        if (r.labels > 0) append(" ${r.labels} ${if (r.labels == 1) "nova etiqueta" else "novas etiquetas"}.")
-        if (r.alreadyHere > 0) append(" ${r.alreadyHere} já existiam, ignoradas.")
-        if (r.trashed > 0) append(" ${r.trashed} no lixo do Keep, ignoradas.")
-        if (r.unreadable > 0) append(" ${r.unreadable} não puderam ser lidas.")
-    } else buildString {
-        append("Imported ${r.notes} note${if (r.notes == 1) "" else "s"}")
-        if (r.checklists > 0) append(" (${r.checklists} checklist${if (r.checklists == 1) "" else "s"})")
-        append(".")
-        if (r.labels > 0) append(" ${r.labels} new label${if (r.labels == 1) "" else "s"}.")
-        if (r.alreadyHere > 0) append(" ${r.alreadyHere} already here, skipped.")
-        if (r.trashed > 0) append(" ${r.trashed} in Keep's trash, skipped.")
-        if (r.unreadable > 0) append(" ${r.unreadable} couldn't be read.")
-    }
+    fun summary(r: Result): String = buildList {
+        add(Lang.plural(R.plurals.keep_imported, r.notes) +
+            (if (r.checklists > 0) " (" + Lang.plural(R.plurals.n_checklists, r.checklists) + ")" else "") + ".")
+        if (r.labels > 0) add(Lang.plural(R.plurals.n_new_labels, r.labels))
+        if (r.alreadyHere > 0) add(Lang.str(R.string.keep_already_here, r.alreadyHere))
+        if (r.trashed > 0) add(Lang.str(R.string.keep_in_trash, r.trashed))
+        if (r.unreadable > 0) add(Lang.str(R.string.keep_unreadable, r.unreadable))
+    }.joinToString(" ")
 }

@@ -10,6 +10,7 @@ import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.Icon
+import androidx.compose.material3.Text
 import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -28,7 +29,9 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.zIndex
 import com.example.unutma.Label
 import com.example.unutma.Note
+import com.example.unutma.R
 import com.example.unutma.data.ARCHIVE_FOREVER
+import com.example.unutma.data.archiveLabel
 import com.example.unutma.data.noteDisplayTitle
 import com.example.unutma.data.parseBlocks
 import com.example.unutma.data.previewLine
@@ -36,7 +39,7 @@ import com.example.unutma.ui.theme.C
 import com.example.unutma.ui.theme.LABEL_COLOURS
 import com.example.unutma.ui.theme.Ty
 import com.example.unutma.ui.theme.labelColor
-import com.example.unutma.data.archiveLabel
+import com.example.unutma.util.Lang
 
 @Composable
 fun ScreenHeader(title: String, onBack: () -> Unit, actions: @Composable RowScope.() -> Unit = {}) {
@@ -45,7 +48,7 @@ fun ScreenHeader(title: String, onBack: () -> Unit, actions: @Composable RowScop
         verticalAlignment = Alignment.CenterVertically,
         horizontalArrangement = Arrangement.spacedBy(4.dp),
     ) {
-        IconBtn(UI.Back, "Back", onBack, tint = C.fg)
+        IconBtn(UI.Back, Lang.str(R.string.back), onBack, tint = C.fg)
         Text(title, style = Ty.screenTitle, color = C.fg, modifier = Modifier.weight(1f))
         actions()
     }
@@ -76,25 +79,25 @@ fun ArchiveScreen(
     val dayMs = 24L * 60 * 60 * 1000
 
     Column(Modifier.fillMaxSize().background(C.bg)) {
-        ScreenHeader(if (deletedView) "Recently deleted" else "Archive", onBack) {
+        ScreenHeader(if (deletedView) Lang.str(R.string.recently_deleted) else Lang.str(R.string.archive), onBack) {
             if (deletedView && notes.isNotEmpty()) Box {
-                IconBtn(UI.More, "More options", { menu = true })
+                IconBtn(UI.More, Lang.str(R.string.more_options), { menu = true })
                 UMenu(menu, { menu = false }, DpOffset((-4).dp, 4.dp)) {
-                    UMenuItem("Delete all for good", { menu = false; confirmEmpty = true }, color = C.danger)
+                    UMenuItem(Lang.str(R.string.delete_all_for_good), { menu = false; confirmEmpty = true }, color = C.danger)
                 }
             }
         }
         Text(
             when {
-                !deletedView -> "Archived notes stay here until you restore or delete them."
-                archiveDays == ARCHIVE_FOREVER -> "Deleted notes stay here until you delete them for good. Change this in Settings."
-                else -> "Deleted notes are kept for ${archiveLabel(archiveDays)}, then removed for good. Change this in Settings."
+                !deletedView -> Lang.str(R.string.archived_notes_stay_here_until_you_restore)
+                archiveDays == ARCHIVE_FOREVER -> Lang.str(R.string.deleted_notes_stay_here_until_you_delete)
+                else -> Lang.str(R.string.deleted_kept_for, archiveLabel(archiveDays))
             },
             style = Ty.rowSub, color = C.muted, modifier = Modifier.padding(horizontal = 24.dp, vertical = 12.dp),
         )
         if (notes.isEmpty()) {
             Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
-                Text(if (deletedView) "Nothing deleted recently." else "The archive is empty.", style = Ty.monoValue, color = C.muted)
+                Text(if (deletedView) Lang.str(R.string.nothing_deleted_recently) else Lang.str(R.string.the_archive_is_empty), style = Ty.monoValue, color = C.muted)
             }
         } else LazyColumn(contentPadding = PaddingValues(start = 24.dp, end = 24.dp, bottom = 40.dp)) {
             items(notes, key = { it.id }) { n ->
@@ -109,17 +112,16 @@ fun ArchiveScreen(
                         Dot(color, modifier = Modifier.padding(top = 8.dp))
                         Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(3.dp)) {
                             Text(noteDisplayTitle(n, blocks), style = Ty.rowTitle, color = C.fg, maxLines = 1, overflow = TextOverflow.Ellipsis)
-                            val p = if (n.isLocked) "Locked" else blocks.previewLine()
+                            val p = if (n.isLocked) Lang.str(R.string.locked) else blocks.previewLine()
                             if (p.isNotEmpty()) Text(p, style = Ty.rowSub, color = C.muted, maxLines = 1, overflow = TextOverflow.Ellipsis)
                             // The label is kept while archived and comes back on Restore.
                             if (label != null) Text(label.name.uppercase(), style = Ty.section, color = color, maxLines = 1)
                         }
                         Text(
                             when {
-                                left == null -> if (deleted == null) "archived" else "deleted"
-                                left == 0L -> "today"
-                                left == 1L -> "1d left"
-                                else -> "${left}d left"
+                                left == null -> if (deleted == null) Lang.str(R.string.archived_2) else Lang.str(R.string.deleted)
+                                left == 0L -> Lang.str(R.string.today_lower)
+                                else -> Lang.str(R.string.days_left_short, left)
                             },
                             style = Ty.mono, color = C.muted, modifier = Modifier.padding(top = 3.dp),
                         )
@@ -132,16 +134,16 @@ fun ArchiveScreen(
 
     actionsFor?.let { n ->
         UDialog({ actionsFor = null }, noteDisplayTitle(n)) {
-            DialogRow("Restore", { actionsFor = null; onRestore(n) }, UI.Restore)
-            if (deletedView) DialogRow("Delete for good", { actionsFor = null; confirmOne = n }, UI.Trash, color = C.danger, iconTint = C.danger)
-            else DialogRow("Delete", { actionsFor = null; onDelete(listOf(n.id)) }, UI.Trash, color = C.danger, iconTint = C.danger)
+            DialogRow(Lang.str(R.string.restore), { actionsFor = null; onRestore(n) }, UI.Restore)
+            if (deletedView) DialogRow(Lang.str(R.string.delete_for_good), { actionsFor = null; confirmOne = n }, UI.Trash, color = C.danger, iconTint = C.danger)
+            else DialogRow(Lang.str(R.string.delete), { actionsFor = null; onDelete(listOf(n.id)) }, UI.Trash, color = C.danger, iconTint = C.danger)
         }
     }
     confirmOne?.let { n ->
-        ConfirmDialog("Delete for good?", "This note and its pictures and voice clips can't be brought back.", "Delete", { onDeleteForever(listOf(n.id)) }, { confirmOne = null })
+        ConfirmDialog(Lang.str(R.string.delete_for_good_2), Lang.str(R.string.this_note_and_its_pictures_and_voice_clips), Lang.str(R.string.delete), { onDeleteForever(listOf(n.id)) }, { confirmOne = null })
     }
     if (confirmEmpty) {
-        ConfirmDialog("Delete all for good?", "All ${notes.size} recently deleted notes will be removed and can't be brought back.", "Delete", { onDeleteForever(notes.map { it.id }) }, { confirmEmpty = false })
+        ConfirmDialog(Lang.str(R.string.delete_all_for_good_2), Lang.str(R.string.delete_all_n_deleted, notes.size), Lang.str(R.string.delete), { onDeleteForever(notes.map { it.id }) }, { confirmEmpty = false })
     }
 }
 
@@ -190,23 +192,23 @@ fun LabelsScreen(
     }
 
     Column(Modifier.fillMaxSize().background(C.bg).imePadding()) {
-        ScreenHeader("Labels", onBack) {
-            IconBtn(UI.Plus, "Create label", { creating = true }, tint = C.fg)
+        ScreenHeader(Lang.str(R.string.labels), onBack) {
+            IconBtn(UI.Plus, Lang.str(R.string.create_label), { creating = true }, tint = C.fg)
         }
         Text(
-            "Each label becomes a coloured section on your notes screen.",
+            Lang.str(R.string.each_label_becomes_a_coloured_section_on),
             style = Ty.rowSub, color = C.muted, modifier = Modifier.padding(horizontal = 24.dp, vertical = 12.dp),
         )
         Column(Modifier.weight(1f).verticalScroll(rememberScrollState()).padding(horizontal = 24.dp)) {
             Column(Modifier.fillMaxWidth().clickable { creating = true }) {
                 Row(Modifier.heightIn(min = 52.dp), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(12.dp)) {
                     Icon(UI.PlusBold, null, tint = C.accent, modifier = Modifier.size(16.dp))
-                    Text("Create label", style = Ty.row, color = C.fg, modifier = Modifier.weight(1f))
+                    Text(Lang.str(R.string.create_label), style = Ty.row, color = C.fg, modifier = Modifier.weight(1f))
                 }
                 HDivider()
             }
             if (order.size > 1) Text(
-                "Drag the dots (or hold a label) to change the order.",
+                Lang.str(R.string.drag_the_dots_or_hold_a_label_to_change_the),
                 style = Ty.rowSub, color = C.faint, modifier = Modifier.padding(top = 10.dp, bottom = 2.dp),
             )
             order.forEach { l ->
@@ -226,13 +228,13 @@ fun LabelsScreen(
                         Row(Modifier.heightIn(min = 52.dp), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(12.dp)) {
                             Box(
                                 Modifier.size(width = 24.dp, height = 44.dp).then(dragModifier(l, afterLongPress = false))
-                                    .semantics { contentDescription = "Drag to reorder" },
+                                    .semantics { contentDescription = Lang.str(R.string.drag_to_reorder) },
                                 contentAlignment = Alignment.Center,
                             ) { Icon(UI.Drag, null, tint = C.faint, modifier = Modifier.size(width = 10.dp, height = 16.dp)) }
                             Dot(color, 8.dp)
                             Text(l.name.uppercase(), style = Ty.section, color = color, modifier = Modifier.weight(1f))
                             Text((counts[l.id] ?: 0).toString(), style = Ty.mono, color = C.muted)
-                            IconBtn(UI.Trash, "Delete label", { deleting = l }, tint = C.danger, iconSize = 16.dp)
+                            IconBtn(UI.Trash, Lang.str(R.string.delete_label), { deleting = l }, tint = C.danger, iconSize = 16.dp)
                         }
                         HDivider()
                     }
@@ -243,7 +245,7 @@ fun LabelsScreen(
     }
 
     if (creating) {
-        UDialog({ creating = false }, "New label") {
+        UDialog({ creating = false }, Lang.str(R.string.new_label)) {
             NewLabelForm(nextColor, { name, color -> onAdd(name, color); creating = false }, { creating = false })
         }
     }
@@ -251,26 +253,26 @@ fun LabelsScreen(
     editing?.let { l ->
         var name by remember(l.id) { mutableStateOf(l.name) }
         var color by remember(l.id) { mutableStateOf(l.color) }
-        UDialog({ editing = null }, "Edit label") {
+        UDialog({ editing = null }, Lang.str(R.string.edit_label)) {
             Column(Modifier.padding(horizontal = 20.dp), verticalArrangement = Arrangement.spacedBy(14.dp)) {
-                UField(name, { name = it.take(24) }, "Name", Modifier.fillMaxWidth(), fieldModifier = Modifier.focusRequester(rememberAutoFocus()))
+                UField(name, { name = it.take(24) }, Lang.str(R.string.name), Modifier.fillMaxWidth(), fieldModifier = Modifier.focusRequester(rememberAutoFocus()))
                 HDivider()
                 SwatchRow(LABEL_COLOURS.map { it.key }, color, { color = it })
             }
             Spacer(Modifier.height(8.dp))
             Row(Modifier.fillMaxWidth().padding(horizontal = 8.dp), verticalAlignment = Alignment.CenterVertically) {
-                TextButtonU("Delete", { editing = null; deleting = l }, color = C.danger)
+                TextButtonU(Lang.str(R.string.delete), { editing = null; deleting = l }, color = C.danger)
                 Spacer(Modifier.weight(1f))
-                TextButtonU("Cancel", { editing = null }, color = C.muted)
-                TextButtonU("Save", { onUpdate(l.copy(name = name.trim().ifBlank { l.name }, color = color)); editing = null })
+                TextButtonU(Lang.str(R.string.cancel), { editing = null }, color = C.muted)
+                TextButtonU(Lang.str(R.string.save), { onUpdate(l.copy(name = name.trim().ifBlank { l.name }, color = color)); editing = null })
             }
         }
     }
     deleting?.let { l ->
         ConfirmDialog(
-            "Delete “${l.name}”?",
-            "Its notes are kept; they just won't have a label any more.",
-            "Delete", { onDelete(l) }, { deleting = null },
+            Lang.str(R.string.delete_quoted, l.name),
+            Lang.str(R.string.its_notes_are_kept_they_just_wont_have_a),
+            Lang.str(R.string.delete), { onDelete(l) }, { deleting = null },
         )
     }
 }

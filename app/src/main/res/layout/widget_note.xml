@@ -33,7 +33,8 @@
             android:fontFamily="@font/geist_semibold"
             android:letterSpacing="0.1"
             android:maxLines="1"
-            android:text="NOTE"
+            android:text="@string/note"
+            android:textAllCaps="true"
             android:textColor="#A98BFF"
             android:textSize="11sp" />
 
@@ -49,7 +50,7 @@
                 android:id="@+id/w_n_bell"
                 android:layout_width="11dp"
                 android:layout_height="11dp"
-                android:contentDescription="Reminder"
+                android:contentDescription="@string/reminder"
                 android:src="@drawable/ic_w_bell" />
 
             <TextView

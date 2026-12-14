@@ -1,5 +1,6 @@
 package com.example.unutma.util
 
+import com.example.unutma.R
 import java.text.SimpleDateFormat
 import java.util.Calendar
 import java.util.Date
@@ -30,17 +31,17 @@ object Fmt {
         return if (d in 0..6) f("EEE HH:mm", ms) else f("d MMM HH:mm", ms)
     }
 
-    fun expiryShort(ms: Long) = "exp " + f("d MMM", ms)
+    fun expiryShort(ms: Long) = Lang.str(R.string.exp_prefix) + f("d MMM", ms)
 
     /** "today", "tomorrow", "in 3d" — or with [long] = true, "in 3 days". */
     fun relative(ms: Long, now: Long = System.currentTimeMillis(), long: Boolean = false): String {
         val d = daysBetween(now, ms)
         return when {
-            d == 0L -> "today"
-            d == 1L -> "tomorrow"
-            d == -1L -> "yesterday"
-            d > 1 -> if (long) "in $d days" else "in ${d}d"
-            else -> if (long) "${-d} days ago" else "${-d}d ago"
+            d == 0L -> Lang.str(R.string.today_lower)
+            d == 1L -> Lang.str(R.string.tomorrow_lower)
+            d == -1L -> Lang.str(R.string.yesterday)
+            d > 1 -> Lang.str(if (long) R.string.in_days_long else R.string.in_days_short, d)
+            else -> Lang.str(if (long) R.string.days_ago_long else R.string.days_ago_short, -d)
         }
     }
 
@@ -54,12 +55,14 @@ object Fmt {
             val h = diff / 3_600_000
             val m = (diff / 60_000) % 60
             return when {
-                h == 0L && m == 0L -> "now"
-                h == 0L -> if (long) "in $m min" else "in ${m}m"
-                else -> if (long) (if (m > 0) "in $h h $m min" else "in $h h") else "in ${h}h"
+                h == 0L && m == 0L -> Lang.str(R.string.now)
+                h == 0L -> Lang.str(if (long) R.string.in_min_long else R.string.in_min_short, m)
+                !long -> Lang.str(R.string.in_h_short, h)
+                m > 0 -> Lang.str(R.string.in_h_min_long, h, m)
+                else -> Lang.str(R.string.in_h_long, h)
             }
         }
-        if (diff < 0 && -diff < 60 * 60 * 1000) return "now"
+        if (diff < 0 && -diff < 60 * 60 * 1000) return Lang.str(R.string.now)
         return relative(ms, now, long)
     }
 

@@ -25,7 +25,7 @@
         android:layout_width="48dp"
         android:layout_height="48dp"
         android:background="@drawable/widget_circle"
-        android:contentDescription="New note"
+        android:contentDescription="@string/new_note"
         android:scaleType="center"
         android:src="@drawable/ic_w_plus" />
 
@@ -35,7 +35,7 @@
         android:layout_height="48dp"
         android:layout_marginStart="4dp"
         android:background="@drawable/widget_circle"
-        android:contentDescription="New checklist"
+        android:contentDescription="@string/new_checklist"
         android:scaleType="center"
         android:src="@drawable/ic_w_checklist" />
 
@@ -44,7 +44,7 @@
         android:layout_width="48dp"
         android:layout_height="48dp"
         android:layout_marginStart="4dp"
-        android:contentDescription="Talk to create a note"
+        android:contentDescription="@string/talk_to_create_a_note"
         android:scaleType="fitCenter"
         android:src="@drawable/ic_w_mic_ring" />
 </LinearLayout>

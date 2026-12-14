@@ -20,6 +20,7 @@ import androidx.compose.foundation.text.BasicTextField
 import androidx.compose.foundation.text.KeyboardActions
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.foundation.verticalScroll
+import androidx.compose.material3.Text
 import androidx.compose.runtime.*
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.drawWithContent
@@ -45,6 +46,7 @@ import androidx.core.content.FileProvider
 import com.example.unutma.Label
 import com.example.unutma.NOTE_TYPE_LIST
 import com.example.unutma.Note
+import com.example.unutma.R
 import com.example.unutma.data.AudioBlock
 import com.example.unutma.data.CheckBlock
 import com.example.unutma.data.ImageBlock
@@ -105,11 +107,11 @@ fun EditorScreen(
             when (val opened = withContext(Dispatchers.IO) { Vault.openResult(base.description) }) {
                 is Vault.Opened.Ok -> { base = base.copy(description = opened.plain); key = opened.key }
                 Vault.Opened.NeedsUnlock -> {
-                    Toast.makeText(ctx, Lang.tr("Couldn't open this locked note. Unlock it and try again."), Toast.LENGTH_LONG).show()
+                    Toast.makeText(ctx, Lang.str(R.string.couldnt_open_this_locked_note_unlock_it_and), Toast.LENGTH_LONG).show()
                     onBack(); return@LaunchedEffect
                 }
                 Vault.Opened.KeyGone -> {
-                    Toast.makeText(ctx, Lang.tr("This locked note can't be opened on this phone: it was locked with another phone's key, or the screen lock was removed since."), Toast.LENGTH_LONG).show()
+                    Toast.makeText(ctx, Lang.str(R.string.locked_key_gone), Toast.LENGTH_LONG).show()
                     onBack(); return@LaunchedEffect
                 }
             }
@@ -156,12 +158,12 @@ private fun Editor(
     val saver = rememberEditorSaver(s, allNotes)
     BackHandler { onBack() }
     fun toast(text: String, long: Boolean = false) =
-        Toast.makeText(ctx, Lang.tr(text), if (long) Toast.LENGTH_LONG else Toast.LENGTH_SHORT).show()
+        Toast.makeText(ctx, text, if (long) Toast.LENGTH_LONG else Toast.LENGTH_SHORT).show()
 
     // ─── Permissions, pictures, camera and voice notes ───
     var afterNotifPermission by remember { mutableStateOf<(() -> Unit)?>(null) }
     val notifPermission = rememberLauncherForActivityResult(ActivityResultContracts.RequestPermission()) { ok ->
-        if (!ok) toast("Notifications are off for Unutma, so reminders can't show.", long = true)
+        if (!ok) toast(Lang.str(R.string.notifications_are_off_for_unutma_so), long = true)
         afterNotifPermission?.invoke(); afterNotifPermission = null
     }
     fun withNotifications(block: () -> Unit) {
@@ -175,7 +177,7 @@ private fun Editor(
         if (path != null) s.insertMedia(ImageBlock(path = path)) else toast(failed)
     }
     val picker = rememberLauncherForActivityResult(ActivityResultContracts.PickVisualMedia()) { uri ->
-        if (uri != null) addPicture(uri, "Couldn't add that picture.")
+        if (uri != null) addPicture(uri, Lang.str(R.string.couldnt_add_that_picture))
     }
     // Camera (the Notes widget's photo button): the picture is taken into the cache, then copied into the note.
     val shotUri = remember {
@@ -183,17 +185,17 @@ private fun Editor(
         FileProvider.getUriForFile(ctx, ctx.packageName + ".files", shot)
     }
     val camera = rememberLauncherForActivityResult(ActivityResultContracts.TakePicture()) { ok ->
-        if (ok) addPicture(shotUri, "Couldn't add that photo.")
+        if (ok) addPicture(shotUri, Lang.str(R.string.couldnt_add_that_photo))
     }
     LaunchedEffect(Unit) {
-        if (startCamera) try { camera.launch(shotUri) } catch (_: ActivityNotFoundException) { toast("No camera app found.") }
+        if (startCamera) try { camera.launch(shotUri) } catch (_: ActivityNotFoundException) { toast(Lang.str(R.string.no_camera_app_found)) }
     }
 
     val recording = remember {
-        EditorRecording(VoiceRecorder(ctx), onClip = { path, ms -> s.insertMedia(AudioBlock(path = path, durationMs = ms)) }, onFailed = { toast("Couldn't start recording.") })
+        EditorRecording(VoiceRecorder(ctx), onClip = { path, ms -> s.insertMedia(AudioBlock(path = path, durationMs = ms)) }, onFailed = { toast(Lang.str(R.string.couldnt_start_recording)) })
     }
     val micPermission = rememberLauncherForActivityResult(ActivityResultContracts.RequestPermission()) { ok ->
-        if (ok) recording.start() else toast("Unutma needs the microphone to record voice notes.", long = true)
+        if (ok) recording.start() else toast(Lang.str(R.string.unutma_needs_the_microphone_to_record_voice), long = true)
     }
     DisposableEffect(Unit) { onDispose { recording.release(); VoicePlayer.stop() } }
 
@@ -248,12 +250,12 @@ private fun Editor(
         ) {
             Spacer(Modifier.height(4.dp))
             if (label != null) Pill(label.name, tint, { dialogs.label = true })
-            else Pill("Add label", C.muted, { dialogs.label = true }, dashed = true)
+            else Pill(Lang.str(R.string.add_label), C.muted, { dialogs.label = true }, dashed = true)
             Spacer(Modifier.height(10.dp))
 
             // Title
             Box {
-                if (s.title.text.isEmpty()) Text("Title", style = Ty.editorTitle, color = C.faint)
+                if (s.title.text.isEmpty()) Text(Lang.str(R.string.title), style = Ty.editorTitle, color = C.faint)
                 BasicTextField(
                     value = s.title,
                     onValueChange = { s.updateTitle(it.copy(text = it.text.replace("\n", " "))) },
@@ -296,7 +298,7 @@ private fun Editor(
                         when (val b = item.block) {
                             is TextBlock -> TextRow(
                                 s, item, focusRequesters, transformation,
-                                placeholder = if (s.items.size == 1) "Note" else null,
+                                placeholder = if (s.items.size == 1) Lang.str(R.string.note) else null,
                                 onLayout = { drag.textLayouts[item.id] = it },
                             )
                             is CheckBlock -> CheckRow(
@@ -309,9 +311,9 @@ private fun Editor(
                                 onAlign = { a -> s.setImageAlign(b.id, a) },
                                 onRemove = { s.remove(b.id) },
                                 onExtract = {
-                                    toast("Reading the text…")
+                                    toast(Lang.str(R.string.reading_the_text))
                                     Ocr.extract(ctx, b.path) { text ->
-                                        if (text.isNullOrBlank()) toast("No text found in this picture.") else s.insertTextAfter(b.id, text.trim())
+                                        if (text.isNullOrBlank()) toast(Lang.str(R.string.no_text_found_in_this_picture)) else s.insertTextAfter(b.id, text.trim())
                                     }
                                 },
                             )
@@ -337,12 +339,12 @@ private fun Editor(
         val sug = suggestion
         Column(Modifier.padding(horizontal = 24.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
             if (linkTitle != null) {
-                SuggestionChip(UI.External, buildAnnotatedString { append(Lang.tr("Open ")); withStyle(SpanStyle(color = C.fg)) { append(linkTitle) } }, tint, {
+                SuggestionChip(UI.External, buildAnnotatedString { append(Lang.str(R.string.open_prefix)); withStyle(SpanStyle(color = C.fg)) { append(linkTitle) } }, tint, {
                     scope.launch { saver.persist(); onOpenLink(linkTitle) }
                 })
             } else if (sug != null && s.note.reminderAt == null && sug.at !in dismissed) {
                 SuggestionChip(UI.Bell, buildAnnotatedString {
-                    append(Lang.tr("Remind me "))
+                    append(Lang.str(R.string.remind_me_prefix))
                     withStyle(SpanStyle(color = C.fg, fontFamily = GeistMono)) { append(Fmt.dateTime(sug.at)) }
                     append("?")
                 }, tint, { withNotifications { updateNote { it.copy(reminderAt = sug.at) } } }, onDismiss = { dismissed = dismissed + sug.at })

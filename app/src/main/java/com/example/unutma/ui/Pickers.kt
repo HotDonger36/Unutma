@@ -29,12 +29,14 @@ import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.example.unutma.Label
+import com.example.unutma.R
 import com.example.unutma.notify.Alarms
 import com.example.unutma.ui.theme.C
 import com.example.unutma.ui.theme.LABEL_COLOURS
 import com.example.unutma.ui.theme.Ty
 import com.example.unutma.ui.theme.labelColor
 import com.example.unutma.util.Fmt
+import com.example.unutma.util.Lang
 import java.util.Calendar
 import java.util.TimeZone
 
@@ -61,7 +63,10 @@ private fun at(daysFromToday: Int, hour: Int, minute: Int = 0): Long = Calendar.
     set(Calendar.SECOND, 0); set(Calendar.MILLISECOND, 0)
 }.timeInMillis
 
-val NAG_OPTIONS = listOf(0 to "Off", 5 to "Every 5 min", 15 to "Every 15 min", 30 to "Every 30 min", 60 to "Every hour")
+val NAG_OPTIONS: List<Pair<Int, String>> get() = listOf(
+    0 to Lang.str(R.string.off), 5 to Lang.str(R.string.every_5_min), 15 to Lang.str(R.string.every_15_min),
+    30 to Lang.str(R.string.every_30_min), 60 to Lang.str(R.string.every_hour),
+)
 
 /** Set a reminder on the note itself: quick picks, any date and time, and nagging. */
 @Composable
@@ -77,33 +82,33 @@ fun ReminderDialog(current: Long?, nagMinutes: Int, onSet: (Long?, Int) -> Unit,
         return
     }
     if (pickNag) {
-        OptionDialog("Repeat until done", NAG_OPTIONS, nag, { nag = it; if (current != null) onSet(current, it) }, { pickNag = false })
+        OptionDialog(Lang.str(R.string.repeat_until_done), NAG_OPTIONS, nag, { nag = it; if (current != null) onSet(current, it) }, { pickNag = false })
         return
     }
 
-    UDialog(onDismiss, "Remind me") {
+    UDialog(onDismiss, Lang.str(R.string.remind_me)) {
         // Quick picks counted from now, each showing exactly when it will go off (to the minute).
         val minute = now - now % 60_000
         val inOne = minute + 60 * 60_000L
-        DialogRow("In 1 hour", { onSet(inOne, nag); onDismiss() }, UI.Bell, Fmt.reminderShort(inOne))
+        DialogRow(Lang.str(R.string.in_1_hour), { onSet(inOne, nag); onDismiss() }, UI.Bell, Fmt.reminderShort(inOne))
         val inThree = minute + 3 * 60 * 60_000L
-        DialogRow("In 3 hours", { onSet(inThree, nag); onDismiss() }, UI.Bell, Fmt.reminderShort(inThree))
+        DialogRow(Lang.str(R.string.in_3_hours), { onSet(inThree, nag); onDismiss() }, UI.Bell, Fmt.reminderShort(inThree))
         val tomorrowSame = Calendar.getInstance().apply { timeInMillis = minute; add(Calendar.DAY_OF_MONTH, 1) }.timeInMillis
-        DialogRow("Tomorrow at this time", { onSet(tomorrowSame, nag); onDismiss() }, UI.Bell, Fmt.reminderShort(tomorrowSame))
-        DialogRow("Pick date & time", { pickCustom = true }, UI.Calendar)
+        DialogRow(Lang.str(R.string.tomorrow_at_this_time), { onSet(tomorrowSame, nag); onDismiss() }, UI.Bell, Fmt.reminderShort(tomorrowSame))
+        DialogRow(Lang.str(R.string.pick_date_and_time), { pickCustom = true }, UI.Calendar)
         UMenuDivider()
-        DialogRow("Repeat until done", { pickNag = true }, UI.Repeat, NAG_OPTIONS.firstOrNull { it.first == nag }?.second ?: "Off")
+        DialogRow(Lang.str(R.string.repeat_until_done), { pickNag = true }, UI.Repeat, NAG_OPTIONS.firstOrNull { it.first == nag }?.second ?: Lang.str(R.string.off))
         if (current != null) {
             UMenuDivider()
             Text(
-                "Set for " + Fmt.dateTime(current),
+                Lang.str(R.string.set_for_prefix) + Fmt.dateTime(current),
                 style = Ty.mono, color = C.muted, modifier = Modifier.padding(horizontal = 20.dp, vertical = 8.dp),
             )
-            DialogRow("Remove reminder", { onSet(null, 0); onDismiss() }, UI.Close, color = C.danger, iconTint = C.danger)
+            DialogRow(Lang.str(R.string.remove_reminder), { onSet(null, 0); onDismiss() }, UI.Close, color = C.danger, iconTint = C.danger)
         }
         if (!Alarms.canExact(ctx) && Build.VERSION.SDK_INT >= 31) {
             UMenuDivider()
-            DialogRow("Allow exact alarms so reminders are on time", {
+            DialogRow(Lang.str(R.string.allow_exact_alarms_so_reminders_are_on_time), {
                 ctx.startActivity(Intent(Settings.ACTION_REQUEST_SCHEDULE_EXACT_ALARM, Uri.parse("package:" + ctx.packageName)))
             }, UI.External)
         }
@@ -132,14 +137,14 @@ fun DateTimePicker(initial: Long, withTime: Boolean, onPicked: (Long) -> Unit, o
         DatePickerDialog(
             onDismissRequest = onDismiss,
             confirmButton = {
-                TextButtonU(if (withTime) "Next" else "Set", {
+                TextButtonU(if (withTime) Lang.str(R.string.next) else Lang.str(R.string.set), {
                     val sel = dateState.selectedDateMillis ?: return@TextButtonU
                     val u = Calendar.getInstance(TimeZone.getTimeZone("UTC")).apply { timeInMillis = sel }
                     val t = Triple(u.get(Calendar.YEAR), u.get(Calendar.MONTH), u.get(Calendar.DAY_OF_MONTH))
                     if (withTime) chosenDay = t else onPicked(Fmt.at(t.first, t.second, t.third, defaultHour, 0))
                 }, enabled = dateState.selectedDateMillis != null)
             },
-            dismissButton = { TextButtonU("Cancel", onDismiss, color = C.muted) },
+            dismissButton = { TextButtonU(Lang.str(R.string.cancel), onDismiss, color = C.muted) },
             colors = DatePickerDefaults.colors(containerColor = C.menuBg),
         ) {
             DatePicker(
@@ -156,11 +161,11 @@ fun DateTimePicker(initial: Long, withTime: Boolean, onPicked: (Long) -> Unit, o
     } else {
         var hour by remember { mutableIntStateOf(if (initial > 0) initCal.get(Calendar.HOUR_OF_DAY) else defaultHour) }
         var minute by remember { mutableIntStateOf(if (initial > 0) initCal.get(Calendar.MINUTE) else 0) }
-        UDialog(onDismiss, "Time") {
+        UDialog(onDismiss, Lang.str(R.string.time)) {
             TimeWheels(hour, minute, { hour = it }, { minute = it }, Modifier.padding(horizontal = 20.dp))
             Row(Modifier.fillMaxWidth().padding(horizontal = 8.dp), horizontalArrangement = Arrangement.End) {
-                TextButtonU("Back", { chosenDay = null }, color = C.muted)
-                TextButtonU("Set", { onPicked(Fmt.at(day.first, day.second, day.third, hour, minute)) })
+                TextButtonU(Lang.str(R.string.back), { chosenDay = null }, color = C.muted)
+                TextButtonU(Lang.str(R.string.set), { onPicked(Fmt.at(day.first, day.second, day.third, hour, minute)) })
             }
         }
     }
@@ -176,9 +181,9 @@ fun TimeWheels(hour: Int, minute: Int, onHour: (Int) -> Unit, onMinute: (Int) ->
         // The band behind the chosen time.
         Box(Modifier.fillMaxWidth().height(WHEEL_CENTER).clip(RoundedCornerShape(14.dp)).background(C.selected))
         Row(horizontalArrangement = Arrangement.spacedBy(28.dp), verticalAlignment = Alignment.CenterVertically) {
-            Wheel(24, hour, onHour, C.fg, "Hour")
+            Wheel(24, hour, onHour, C.fg, Lang.str(R.string.hour))
             Text(":", style = Ty.monoValue.copy(fontSize = 30.sp), color = C.muted)
-            Wheel(60, minute, onMinute, C.accent, "Minute")
+            Wheel(60, minute, onMinute, C.accent, Lang.str(R.string.minute))
         }
     }
 }
@@ -237,12 +242,12 @@ fun LabelPickerDialog(
     var creating by remember { mutableStateOf(onCreate != null && labels.isEmpty()) }
     if (creating && onCreate != null) {
         val next = LABEL_COLOURS.map { it.key }.firstOrNull { k -> labels.none { it.color == k } } ?: "PURPLE"
-        UDialog(onDismiss, "New label") {
+        UDialog(onDismiss, Lang.str(R.string.new_label)) {
             NewLabelForm(next, { name, color -> onCreate(name, color); onDismiss() }, { if (labels.isEmpty()) onDismiss() else creating = false })
         }
         return
     }
-    UDialog(onDismiss, "Label") {
+    UDialog(onDismiss, Lang.str(R.string.label)) {
         Column(Modifier.heightIn(max = 420.dp).verticalScroll(rememberScrollState())) {
             labels.forEach { l ->
                 val color = labelColor(l.color)
@@ -260,10 +265,10 @@ fun LabelPickerDialog(
                     if (l.id == selected) Icon(UI.Tick, null, tint = color, modifier = Modifier.size(16.dp))
                 }
             }
-            DialogRow("No label", { onPick(null); onDismiss() }, trailing = if (selected == null) "✓" else null)
+            DialogRow(Lang.str(R.string.no_label), { onPick(null); onDismiss() }, trailing = if (selected == null) "✓" else null)
             UMenuDivider()
-            if (onCreate != null) DialogRow("Create label", { creating = true }, UI.PlusBold)
-            DialogRow("Manage labels", { onDismiss(); onManage() }, UI.Tag)
+            if (onCreate != null) DialogRow(Lang.str(R.string.create_label), { creating = true }, UI.PlusBold)
+            DialogRow(Lang.str(R.string.manage_labels), { onDismiss(); onManage() }, UI.Tag)
         }
     }
 }
@@ -275,7 +280,7 @@ fun ConfirmDialog(title: String, message: String, confirm: String, onConfirm: ()
         Text(message, style = Ty.rowSub, color = C.muted, modifier = Modifier.padding(horizontal = 20.dp, vertical = 4.dp))
         Spacer(Modifier.height(8.dp))
         Row(Modifier.fillMaxWidth().padding(horizontal = 8.dp), horizontalArrangement = Arrangement.End) {
-            TextButtonU("Cancel", onDismiss, color = C.muted)
+            TextButtonU(Lang.str(R.string.cancel), onDismiss, color = C.muted)
             TextButtonU(confirm, { onConfirm(); onDismiss() }, color = if (danger) C.danger else C.accent)
         }
     }

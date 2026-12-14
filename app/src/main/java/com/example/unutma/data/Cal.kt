@@ -7,6 +7,9 @@ import android.content.Context
 import android.content.pm.PackageManager
 import android.provider.CalendarContract
 import androidx.core.content.ContextCompat
+import com.example.unutma.R
+import com.example.unutma.util.Fmt
+import com.example.unutma.util.Lang
 import com.example.unutma.util.logWarn
 import java.util.Calendar
 import java.util.TimeZone
@@ -52,7 +55,7 @@ object Cal {
         try {
             ctx.contentResolver.query(CalendarContract.Calendars.CONTENT_URI, proj, "${CalendarContract.Calendars.VISIBLE} = 1", null, null)?.use { c ->
                 while (c.moveToNext()) out += CalInfo(
-                    id = c.getLong(0), name = c.getString(1) ?: "Calendar", account = c.getString(2) ?: "",
+                    id = c.getLong(0), name = c.getString(1) ?: Lang.str(R.string.calendar), account = c.getString(2) ?: "",
                     color = c.getInt(3), writable = c.getInt(4) >= CalendarContract.Calendars.CAL_ACCESS_CONTRIBUTOR,
                 )
             }
@@ -83,7 +86,7 @@ object Cal {
                     val begin = if (allDay) utcDayToLocal(c.getLong(1)) else c.getLong(1)
                     val end = if (allDay) utcDayToLocal(c.getLong(2)) else c.getLong(2)
                     out += CalEvent(
-                        eventId = c.getLong(0), begin = begin, end = end, title = c.getString(3)?.ifBlank { null } ?: "(No title)",
+                        eventId = c.getLong(0), begin = begin, end = end, title = c.getString(3)?.ifBlank { null } ?: Lang.str(R.string.no_title),
                         allDay = allDay, calendarId = c.getLong(5), calendarName = c.getString(6) ?: "",
                         color = c.getInt(7), location = c.getString(8)?.ifBlank { null }, repeats = !c.getString(9).isNullOrBlank(),
                     )
@@ -252,10 +255,10 @@ object Cal {
 
     /** "11:00–12:00", "All day", or "from 19:30" for one that runs past midnight. */
     fun timeText(e: CalEvent): String {
-        if (e.allDay) return "All day"
+        if (e.allDay) return Lang.str(R.string.all_day)
         val sameDay = Routines.dayOf(e.begin) == Routines.dayOf(e.end - 1)
-        return if (sameDay) "${com.example.unutma.util.Fmt.time(e.begin)}–${com.example.unutma.util.Fmt.time(e.end)}"
-        else "from ${com.example.unutma.util.Fmt.time(e.begin)}"
+        return if (sameDay) "${Fmt.time(e.begin)}–${Fmt.time(e.end)}"
+        else Lang.str(R.string.from_time, Fmt.time(e.begin))
     }
 
     /** "in 4 h", "in 20 min", "now" for events today; null otherwise. */
@@ -263,10 +266,10 @@ object Cal {
         if (e.allDay || Routines.dayOf(e.begin) != Routines.dayOf(now)) return null
         val diff = e.begin - now
         return when {
-            now in e.begin until e.end -> "now"
+            now in e.begin until e.end -> Lang.str(R.string.now)
             diff <= 0 -> null
-            diff < 60 * 60_000L -> "in ${(diff / 60_000).coerceAtLeast(1)} min"
-            else -> "in ${diff / 3_600_000} h"
+            diff < 60 * 60_000L -> Lang.str(R.string.in_min_long, (diff / 60_000).coerceAtLeast(1))
+            else -> Lang.str(R.string.in_h_long, diff / 3_600_000)
         }
     }
 

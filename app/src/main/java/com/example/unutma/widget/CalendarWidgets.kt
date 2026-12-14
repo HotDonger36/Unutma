@@ -24,6 +24,7 @@ import com.example.unutma.data.Repo
 import com.example.unutma.data.Routines
 import com.example.unutma.notify.RequestCodes
 import com.example.unutma.util.Fmt
+import com.example.unutma.util.Lang
 import com.example.unutma.util.tryOrLog
 import kotlinx.coroutines.launch
 import java.text.SimpleDateFormat
@@ -80,7 +81,6 @@ abstract class CalendarWidgetBase : AppWidgetProvider() {
 
         fun openCalendar(ctx: Context, request: Int) = Widgets.openApp(ctx, MainActivity.ACTION_OPEN_CALENDAR, request)
         fun newEvent(ctx: Context, request: Int) = Widgets.openApp(ctx, MainActivity.ACTION_NEW_EVENT, request)
-        const val CONNECT = "Open Unutma › Calendar to connect your calendar"
     }
 }
 
@@ -91,7 +91,7 @@ class CalAgendaWidget : CalendarWidgetBase() {
 
         /** "TOMORROW", or "WED 18 NOV" so the month is always there. */
         fun dayHeading(day: Long, today: Long): String =
-            if (day == today + 1) "TOMORROW"
+            if (day == today + 1) Lang.str(R.string.tomorrow_caps)
             else SimpleDateFormat("EEE d MMM", Locale.getDefault()).format(Date(Routines.startOf(day))).uppercase()
     }
 
@@ -106,8 +106,9 @@ class CalAgendaWidget : CalendarWidgetBase() {
             text(R.id.w_ca_month, SimpleDateFormat("MMM", Locale.getDefault()).format(Date(ms)).uppercase())
             setOnClickPendingIntent(R.id.w_ca_root, openCalendar(ctx, RequestCodes.AGENDA_OPEN + widgetId))
             setOnClickPendingIntent(R.id.w_ca_new, newEvent(ctx, RequestCodes.AGENDA_NEW_EVENT + widgetId))
+            setContentDescription(R.id.w_ca_new, Lang.str(R.string.new_event))
             text(R.id.w_ca_empty,
-                if (Cal.canRead(ctx)) "Nothing in the next $DAYS_AHEAD days" else CONNECT)
+                if (Cal.canRead(ctx)) Lang.str(R.string.nothing_next_days, DAYS_AHEAD) else Lang.str(R.string.open_unutma_calendar_to_connect_your))
             val svc = Intent(ctx, CalAgendaService::class.java).apply {
                 putExtra(AppWidgetManager.EXTRA_APPWIDGET_ID, widgetId)
                 data = Uri.parse("unutma://cal-agenda/$widgetId")
@@ -163,7 +164,7 @@ class CalAgendaService : RemoteViewsService() {
                     setViewVisibility(R.id.w_cai_head, View.VISIBLE)
                     text(R.id.w_cai_head, CalAgendaWidget.dayHeading(day, today))
                 } else setViewVisibility(R.id.w_cai_head, View.GONE)
-                text(R.id.w_cai_time, if (e.allDay) "all day" else Fmt.time(e.begin))
+                text(R.id.w_cai_time, if (e.allDay) Lang.str(R.string.all_day_2) else Fmt.time(e.begin))
                 if (day == today && Cal.soonText(e) != null) setTextColor(R.id.w_cai_time, CalendarWidgetBase.color(e))
                 setImageViewBitmap(R.id.w_cai_dot, CalendarWidgetBase.ring(ctx, CalendarWidgetBase.color(e)))
                 text(R.id.w_cai_title, e.title)
@@ -179,22 +180,23 @@ class CalNextWidget : CalendarWidgetBase() {
         val now = System.currentTimeMillis()
         return RemoteViews(ctx.packageName, R.layout.widget_cal_next).apply {
             setOnClickPendingIntent(R.id.w_cn_root, openCalendar(ctx, RequestCodes.NEXT_EVENT_OPEN + widgetId))
+            text(R.id.w_cn_label, Lang.str(R.string.next_event_caps))
             if (!Cal.canRead(ctx)) {
-                text(R.id.w_cn_title, "Connect your calendar"); text(R.id.w_cn_time, "in Unutma › Calendar")
+                text(R.id.w_cn_title, Lang.str(R.string.connect_your_calendar)); text(R.id.w_cn_time, Lang.str(R.string.in_unutma_calendar))
                 return@apply
             }
             // The next timed event; failing that, an all-day one (or one already under way).
             val coming = Cal.events(ctx, now, now + 60L * 24 * 60 * 60 * 1000)
             val e = coming.firstOrNull { !it.allDay && it.begin > now } ?: coming.firstOrNull { it.end > now }
             if (e == null) {
-                text(R.id.w_cn_title, "Nothing coming up"); return@apply
+                text(R.id.w_cn_title, Lang.str(R.string.nothing_coming_up)); return@apply
             }
             val diff = e.begin - now
             val (n, unit) = when {
-                diff <= 0 -> "now" to ""
-                diff < 60 * 60_000L -> "${(diff / 60_000).coerceAtLeast(1)}" to "min"
-                diff < 48 * 60 * 60_000L -> "${diff / 3_600_000}" to (if (diff / 3_600_000 == 1L) "hour" else "hours")
-                else -> "${diff / (24 * 3_600_000)}" to "days"
+                diff <= 0 -> Lang.str(R.string.now) to ""
+                diff < 60 * 60_000L -> "${(diff / 60_000).coerceAtLeast(1)}" to Lang.str(R.string.unit_min)
+                diff < 48 * 60 * 60_000L -> "${diff / 3_600_000}" to Lang.str(if (diff / 3_600_000 == 1L) R.string.unit_hour else R.string.unit_hours)
+                else -> "${diff / (24 * 3_600_000)}" to Lang.str(R.string.unit_days)
             }
             val c = color(e)
             text(R.id.w_cn_number, n); setTextColor(R.id.w_cn_number, c)
@@ -204,7 +206,7 @@ class CalNextWidget : CalendarWidgetBase() {
             val today = Routines.today()
             val dayText = when (day) {
                 today -> ""
-                today + 1 -> "Tomorrow "
+                today + 1 -> Lang.str(R.string.tomorrow_prefix)
                 else -> SimpleDateFormat("EEE d MMM ", Locale.getDefault()).format(Date(e.begin))
             }
             text(R.id.w_cn_time, dayText + Cal.timeText(e))
@@ -220,9 +222,10 @@ class CalWeekWidget : CalendarWidgetBase() {
         val monday = Routines.mondayOf(today)
         return RemoteViews(ctx.packageName, R.layout.widget_cal_week).apply {
             setOnClickPendingIntent(R.id.w_cw_root, openCalendar(ctx, RequestCodes.WEEK_OPEN + widgetId))
+            text(R.id.w_cw_label, Lang.str(R.string.this_week_caps))
             if (!Cal.canRead(ctx)) {
                 setViewVisibility(R.id.w_cw_days, View.GONE); setViewVisibility(R.id.w_cw_empty, View.VISIBLE)
-                text(R.id.w_cw_empty, CONNECT)
+                text(R.id.w_cw_empty, Lang.str(R.string.open_unutma_calendar_to_connect_your))
                 return@apply
             }
             val perDay = Cal.events(ctx, Routines.startOf(monday), Routines.startOf(monday + 7)).groupingBy { Routines.dayOf(it.begin) }.eachCount()
@@ -232,7 +235,8 @@ class CalWeekWidget : CalendarWidgetBase() {
             for (i in 0..6) {
                 val d = monday + i
                 setImageViewBitmap(bars[i], stack(ctx, perDay[d] ?: 0, if (d == today) accent else dim(accent), d < today))
-                setContentDescription(bars[i], "${Routines.DAY_NAMES[i]}: ${perDay[d] ?: 0} events")
+                setContentDescription(bars[i], Lang.str(R.string.day_events, Routines.DAY_NAMES[i], perDay[d] ?: 0))
+                text(letters[i], Routines.dayLetter(i + 1))
                 if (d == today) setTextColor(letters[i], accent)
             }
         }

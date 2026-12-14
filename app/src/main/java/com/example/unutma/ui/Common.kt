@@ -40,10 +40,12 @@ import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.DpOffset
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.window.Dialog
+import com.example.unutma.R
 import com.example.unutma.ui.theme.C
 import com.example.unutma.ui.theme.LABEL_COLOURS
 import com.example.unutma.ui.theme.Ty
 import com.example.unutma.ui.theme.labelColor
+import com.example.unutma.util.Lang
 import kotlinx.coroutines.delay
 
 @Composable
@@ -55,7 +57,7 @@ fun Dot(color: Color, size: Dp = 6.dp, modifier: Modifier = Modifier) {
 @Composable
 fun ProgressRing(done: Int, total: Int, color: Color, size: Dp = 14.dp, stroke: Dp = 2.dp, modifier: Modifier = Modifier) {
     val track = C.track
-    Canvas(modifier.size(size).semantics { contentDescription = "$done of $total done" }) {
+    Canvas(modifier.size(size).semantics { contentDescription = Lang.str(R.string.n_of_n_done, done, total) }) {
         val w = stroke.toPx()
         val inset = w / 2f + (this.size.minDimension * 0.07f)
         val arcSize = Size(this.size.width - inset * 2, this.size.height - inset * 2)
@@ -89,7 +91,7 @@ fun SectionHeader(
     onToggle: (() -> Unit)? = null,
 ) {
     val tap = if (onToggle != null) Modifier.clickable(
-        onClickLabel = if (collapsed) "Show notes" else "Hide notes", onClick = onToggle,
+        onClickLabel = if (collapsed) Lang.str(R.string.show_notes) else Lang.str(R.string.hide_notes), onClick = onToggle,
     ) else Modifier
     Column(modifier.fillMaxWidth().then(tap)) {
         Row(Modifier.fillMaxWidth().padding(top = 4.dp, bottom = 6.dp), verticalAlignment = Alignment.CenterVertically) {
@@ -368,7 +370,7 @@ fun NewLabelForm(defaultColor: String, onCreate: (name: String, color: String) -
             Dot(labelColor(color), 8.dp)
             Spacer(Modifier.width(12.dp))
             UField(
-                name, { name = it.take(24) }, "Label name, e.g. Personal", Modifier.weight(1f),
+                name, { name = it.take(24) }, Lang.str(R.string.label_name_e_g_personal), Modifier.weight(1f),
                 fieldModifier = Modifier.focusRequester(fr),
                 keyboardOptions = KeyboardOptions(
                     capitalization = KeyboardCapitalization.Sentences,
@@ -382,8 +384,8 @@ fun NewLabelForm(defaultColor: String, onCreate: (name: String, color: String) -
     }
     Spacer(Modifier.height(8.dp))
     Row(Modifier.fillMaxWidth().padding(horizontal = 8.dp), horizontalArrangement = Arrangement.End) {
-        TextButtonU("Cancel", onCancel, color = C.muted)
-        TextButtonU("Create", { create() }, enabled = name.isNotBlank())
+        TextButtonU(Lang.str(R.string.cancel), onCancel, color = C.muted)
+        TextButtonU(Lang.str(R.string.create), { create() }, enabled = name.isNotBlank())
     }
 }
 
@@ -400,7 +402,7 @@ fun SwatchRow(keys: List<String>, selected: String, onSelect: (String) -> Unit, 
                     .clip(CircleShape)
                     .then(if (sel) Modifier.border(1.dp, C.fg, CircleShape) else Modifier)
                     .clickable(role = Role.RadioButton) { onSelect(key) }
-                    .semantics { contentDescription = sw.name },
+                    .semantics { contentDescription = Lang.str(sw.name) },
                 contentAlignment = Alignment.Center,
             ) {
                 Box(Modifier.size(20.dp).clip(CircleShape).background(sw.on(isDark)))

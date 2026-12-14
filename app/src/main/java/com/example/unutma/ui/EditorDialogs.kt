@@ -4,6 +4,7 @@ import android.widget.Toast
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
+import androidx.compose.material3.Text
 import androidx.compose.runtime.*
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.toArgb
@@ -11,6 +12,7 @@ import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.unit.dp
 import com.example.unutma.Label
 import com.example.unutma.Note
+import com.example.unutma.R
 import com.example.unutma.data.CheckBlock
 import com.example.unutma.data.Prefs
 import com.example.unutma.data.Repo
@@ -73,29 +75,29 @@ internal fun EditorDialogs(
 
     if (d.details) DetailsSheet(onDismiss = { d.details = false }) {
         val hasChecks = s.items.any { it.block is CheckBlock }
-        SheetRow("Label", UI.Tag, label?.name ?: "None") { d.details = false; d.label = true }
-        SheetRow("Countdown", UI.Calendar, s.note.countdownAt?.let { Fmt.countdown(it) } ?: "Off") {
+        SheetRow(Lang.str(R.string.label), UI.Tag, label?.name ?: Lang.str(R.string.none)) { d.details = false; d.label = true }
+        SheetRow(Lang.str(R.string.countdown), UI.Calendar, s.note.countdownAt?.let { Fmt.countdown(it) } ?: Lang.str(R.string.off)) {
             d.details = false; d.datePickDirect = false; d.countdown = true
         }
-        SheetRow("Expires", UI.Hourglass, s.note.expiresAt?.let { Fmt.dayMonth(it) } ?: "Never") {
+        SheetRow(Lang.str(R.string.expires), UI.Hourglass, s.note.expiresAt?.let { Fmt.dayMonth(it) } ?: Lang.str(R.string.never)) {
             d.details = false; d.datePickDirect = false; d.expiry = true
         }
-        if (hasChecks) SheetRow("Repeat (routine)", UI.Repeat, Routines.describe(s.note.resetMode)) { d.details = false; d.routine = true }
-        SheetSwitch("Pin to top", UI.PinTop, s.note.isPinned) { v -> updateNote { it.copy(isPinned = v) } }
-        SheetSwitch("Pin to notification bar", UI.PinBar, s.note.pinnedToBar) { v ->
+        if (hasChecks) SheetRow(Lang.str(R.string.repeat_routine), UI.Repeat, Routines.describe(s.note.resetMode)) { d.details = false; d.routine = true }
+        SheetSwitch(Lang.str(R.string.pin_to_top), UI.PinTop, s.note.isPinned) { v -> updateNote { it.copy(isPinned = v) } }
+        SheetSwitch(Lang.str(R.string.pin_to_notification_bar), UI.PinBar, s.note.pinnedToBar) { v ->
             if (v) withNotifications { updateNote { it.copy(pinnedToBar = true) } } else updateNote { it.copy(pinnedToBar = false) }
         }
-        SheetSwitch("Lock", UI.Lock, s.note.isLocked) { v ->
+        SheetSwitch(Lang.str(R.string.lock), UI.Lock, s.note.isLocked) { v ->
             if (v) {
                 updateNote { it.copy(isLocked = true) }
                 val p = Prefs.get(ctx)
                 if (!p.flag("lock_warned")) {
                     p.setFlag("lock_warned", true)
-                    Toast.makeText(ctx, Lang.tr("Locked notes are encrypted with your phone's screen lock. If you ever remove the screen lock, Android deletes the key and locked notes can't be opened."), Toast.LENGTH_LONG).show()
+                    Toast.makeText(ctx, Lang.str(R.string.lock_warning), Toast.LENGTH_LONG).show()
                 }
             } else actions.unlock { updateNote { it.copy(isLocked = false) } }
         }
-        if (hasChecks) SheetRow("Untick all", UI.Restore, null) { d.details = false; s.uncheckAll() }
+        if (hasChecks) SheetRow(Lang.str(R.string.untick_all), UI.Restore, null) { d.details = false; s.uncheckAll() }
     }
 
     if (d.label) LabelPickerDialog(
@@ -112,18 +114,18 @@ internal fun EditorDialogs(
         else { updateNote { it.copy(reminderAt = null, nagMinutes = 0) }; Notifier.cancelReminder(ctx, s.note.id) }
     }, { d.reminder = false })
     if (d.countdown) DateOrRemove(
-        "Count down to", s.note.countdownAt,
+        Lang.str(R.string.count_down_to), s.note.countdownAt,
         onSet = { at -> updateNote { it.copy(countdownAt = at) } },
         onRemove = { updateNote { it.copy(countdownAt = null) } },
         onDismiss = { d.countdown = false }, hour = 9,
         withTime = true, openPicker = d.datePickDirect,
     )
     if (d.expiry) DateOrRemove(
-        "Expires on", s.note.expiresAt,
+        Lang.str(R.string.expires_on), s.note.expiresAt,
         onSet = { at -> updateNote { it.copy(expiresAt = at) } },
         onRemove = { updateNote { it.copy(expiresAt = null) } },
         onDismiss = { d.expiry = false }, hour = 23, minute = 59,
-        note = "On that day the note moves to Recently deleted.",
+        note = Lang.str(R.string.on_that_day_the_note_moves_to_recently),
         openPicker = d.datePickDirect,
     )
     // Tapping the reminder's date and time in the note opens the date and time picker straight away.
@@ -138,16 +140,16 @@ internal fun EditorDialogs(
         { mode -> updateNote { it.copy(resetMode = mode, lastResetAt = System.currentTimeMillis()) } }, { d.routine = false },
     )
     if (d.link) LinkPicker(allNotes.filter { it.id != s.note.id }, { title -> s.insertAtCursor("[[$title]]") }, { d.link = false })
-    if (d.share) UDialog({ d.share = false }, "Share") {
+    if (d.share) UDialog({ d.share = false }, Lang.str(R.string.share)) {
         val n = s.toNote(); val blocks = s.blocks()
         val colorInt = swatch(label?.color ?: Prefs.get(ctx).current.accentKey).dark.toArgb()
         val dark = C.isDark
-        DialogRow("As text", { d.share = false; Exporter.shareText(ctx, n, blocks) }, UI.Text)
-        DialogRow("As PDF", { d.share = false; scope.launch { Exporter.sharePdf(ctx, n, blocks, label?.name, colorInt) } }, UI.Copy)
-        DialogRow("As image", { d.share = false; scope.launch { Exporter.shareImage(ctx, n, blocks, label?.name, colorInt, dark) } }, UI.Image)
+        DialogRow(Lang.str(R.string.as_text), { d.share = false; Exporter.shareText(ctx, n, blocks) }, UI.Text)
+        DialogRow(Lang.str(R.string.as_pdf), { d.share = false; scope.launch { Exporter.sharePdf(ctx, n, blocks, label?.name, colorInt) } }, UI.Copy)
+        DialogRow(Lang.str(R.string.as_image), { d.share = false; scope.launch { Exporter.shareImage(ctx, n, blocks, label?.name, colorInt, dark) } }, UI.Image)
     }
     if (d.deleteConfirm) ConfirmDialog(
-        "Delete note?", "It stays in Recently deleted for a while, so you can still restore it.", "Delete",
+        Lang.str(R.string.delete_note), Lang.str(R.string.it_stays_in_recently_deleted_for_a_while_so), Lang.str(R.string.delete),
         actions.delete,
         { d.deleteConfirm = false },
     )
@@ -177,8 +179,8 @@ internal fun DateOrRemove(
             (if (withTime) Fmt.dateTime(current) + " · " + Fmt.countdown(current, long = true) else Fmt.date(current) + " · " + Fmt.relative(current, long = true)),
             style = Ty.mono, color = C.muted, modifier = Modifier.padding(horizontal = 20.dp, vertical = 4.dp))
         if (note != null) Text(note, style = Ty.rowSub, color = C.muted, modifier = Modifier.padding(horizontal = 20.dp, vertical = 4.dp))
-        DialogRow(if (withTime) "Change date and time" else "Change date", { picking = true }, UI.Calendar)
-        DialogRow("Remove", { onRemove(); onDismiss() }, UI.Close, color = C.danger, iconTint = C.danger)
+        DialogRow(if (withTime) Lang.str(R.string.change_date_and_time) else Lang.str(R.string.change_date), { picking = true }, UI.Calendar)
+        DialogRow(Lang.str(R.string.remove), { onRemove(); onDismiss() }, UI.Close, color = C.danger, iconTint = C.danger)
     }
 }
 
@@ -188,12 +190,12 @@ internal fun LinkPicker(notes: List<Note>, onPick: (String) -> Unit, onDismiss: 
     var q by remember { mutableStateOf("") }
     val titled = remember(notes) { notes.map { it to noteDisplayTitle(it) }.sortedBy { it.second.lowercase() } }
     val shown = titled.filter { q.isBlank() || it.second.contains(q.trim(), ignoreCase = true) }.take(40)
-    UDialog(onDismiss, "Link a note") {
-        UField(q, { q = it }, "Search or type a new title", Modifier.fillMaxWidth().padding(horizontal = 20.dp, vertical = 6.dp))
+    UDialog(onDismiss, Lang.str(R.string.link_a_note)) {
+        UField(q, { q = it }, Lang.str(R.string.search_or_type_a_new_title), Modifier.fillMaxWidth().padding(horizontal = 20.dp, vertical = 6.dp))
         HDivider(modifier = Modifier.padding(horizontal = 20.dp))
         Column(Modifier.heightIn(max = 360.dp).verticalScroll(rememberScrollState())) {
             if (q.isNotBlank() && titled.none { it.second.equals(q.trim(), ignoreCase = true) }) {
-                DialogRow("Link to new note “${q.trim()}”", { onPick(q.trim()); onDismiss() }, UI.PlusBold)
+                DialogRow(Lang.str(R.string.link_to_new_note, q.trim()), { onPick(q.trim()); onDismiss() }, UI.PlusBold)
             }
             shown.forEach { (_, title) -> DialogRow(title, { onPick(title); onDismiss() }, UI.Link) }
         }

@@ -21,6 +21,7 @@ import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.Icon
+import androidx.compose.material3.Text
 import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -77,61 +78,61 @@ fun SettingsScreen(
     }
 
     Column(Modifier.fillMaxSize().background(C.bg)) {
-        ScreenHeader("Settings", onBack)
+        ScreenHeader(Lang.str(R.string.settings), onBack)
         Column(
             Modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(horizontal = 24.dp).navigationBarsPadding(),
             verticalArrangement = Arrangement.spacedBy(18.dp),
         ) {
             Spacer(Modifier.height(0.dp))
 
-            SettingsSection("Appearance") {
+            SettingsSection(Lang.str(R.string.appearance)) {
                 Column(Modifier.padding(top = 12.dp, bottom = 14.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
-                    Text("Theme", style = Ty.row, color = C.fg)
-                    Segmented(ThemeMode.entries.map { it to it.label }, settings.themeMode) { m -> onChange { it.copy(themeMode = m) } }
+                    Text(Lang.str(R.string.theme), style = Ty.row, color = C.fg)
+                    Segmented(ThemeMode.entries.map { it to it.text }, settings.themeMode) { m -> onChange { it.copy(themeMode = m) } }
                 }
                 HDivider()
                 Row(Modifier.fillMaxWidth().padding(vertical = 10.dp), verticalAlignment = Alignment.CenterVertically) {
-                    Text("Accent colour", style = Ty.row, color = C.fg, modifier = Modifier.weight(1f))
+                    Text(Lang.str(R.string.accent_colour), style = Ty.row, color = C.fg, modifier = Modifier.weight(1f))
                     Box(Modifier.offset(x = 6.dp)) {
                         SwatchRow(ACCENTS.map { it.key }, settings.accentKey, { k -> onChange { it.copy(accentKey = k) } })
                     }
                 }
                 HDivider()
-                ValueRow("Text size", settings.textSize.label) { sizeDialog = true }
-                ValueRow("Language", settings.language.label) { languageDialog = true }
+                ValueRow(Lang.str(R.string.text_size), settings.textSize.text) { sizeDialog = true }
+                ValueRow(Lang.str(R.string.language), settings.language.text) { languageDialog = true }
             }
 
-            SettingsSection("Notes") {
-                ValueRow("Default sort order", settings.sortOrder.label) { sortDialog = true }
-                ValueRow("Keep recently deleted notes", archiveLabel(settings.archiveDays)) { archiveDialog = true }
+            SettingsSection(Lang.str(R.string.notes)) {
+                ValueRow(Lang.str(R.string.default_sort_order), settings.sortOrder.text) { sortDialog = true }
+                ValueRow(Lang.str(R.string.keep_recently_deleted_notes), archiveLabel(settings.archiveDays)) { archiveDialog = true }
             }
 
             SettingsSection("Widgets") {
-                ValueRow("Default widget text size", settings.widgetTextSize.label) { widgetSizeDialog = true }
+                ValueRow(Lang.str(R.string.default_widget_text_size), settings.widgetTextSize.text) { widgetSizeDialog = true }
             }
 
-            SettingsSection("Notifications") {
-                SwitchRow("Sound", settings.sound) { v -> onChange { it.copy(sound = v) }; Notifier.reminderChannel(ctx) }
+            SettingsSection(Lang.str(R.string.notifications)) {
+                SwitchRow(Lang.str(R.string.sound), settings.sound) { v -> onChange { it.copy(sound = v) }; Notifier.reminderChannel(ctx) }
                 if (settings.sound) {
-                    ValueRow("Reminder sound", soundName(ctx, settings.soundUri)) {
+                    ValueRow(Lang.str(R.string.reminder_sound), soundName(ctx, settings.soundUri)) {
                         val i = Intent(RingtoneManager.ACTION_RINGTONE_PICKER)
                             .putExtra(RingtoneManager.EXTRA_RINGTONE_TYPE, RingtoneManager.TYPE_NOTIFICATION or RingtoneManager.TYPE_ALARM)
-                            .putExtra(RingtoneManager.EXTRA_RINGTONE_TITLE, "Reminder sound")
+                            .putExtra(RingtoneManager.EXTRA_RINGTONE_TITLE, Lang.str(R.string.reminder_sound))
                             .putExtra(RingtoneManager.EXTRA_RINGTONE_SHOW_DEFAULT, true)
                             .putExtra(RingtoneManager.EXTRA_RINGTONE_SHOW_SILENT, false)
                         settings.soundUri.takeIf { it.isNotBlank() }?.let { i.putExtra(RingtoneManager.EXTRA_RINGTONE_EXISTING_URI, Uri.parse(it)) }
                         soundPicker.launch(i)
                     }
-                    SwitchRow("Play as an alarm (loud, even on silent)", settings.soundAlarm) { v ->
+                    SwitchRow(Lang.str(R.string.play_as_an_alarm_loud_even_on_silent), settings.soundAlarm) { v ->
                         onChange { it.copy(soundAlarm = v) }; Notifier.reminderChannel(ctx)
                     }
                 }
-                SwitchRow("Vibration", settings.vibration) { v -> onChange { it.copy(vibration = v) }; Notifier.reminderChannel(ctx) }
-                SwitchRow("Show pinned notes opened", settings.pinExpanded) { v ->
+                SwitchRow(Lang.str(R.string.vibration), settings.vibration) { v -> onChange { it.copy(vibration = v) }; Notifier.reminderChannel(ctx) }
+                SwitchRow(Lang.str(R.string.show_pinned_notes_opened), settings.pinExpanded) { v ->
                     onChange { it.copy(pinExpanded = v) }
                     Repo.scope.launch { Notifier.resyncPins(ctx.applicationContext) }
                 }
-                LinkRow("Android notification settings", UI.External) {
+                LinkRow(Lang.str(R.string.android_notification_settings), UI.External) {
                     val i = if (Build.VERSION.SDK_INT >= 26) Intent(AndroidSettings.ACTION_APP_NOTIFICATION_SETTINGS)
                         .putExtra(AndroidSettings.EXTRA_APP_PACKAGE, ctx.packageName)
                     else Intent(AndroidSettings.ACTION_APPLICATION_DETAILS_SETTINGS, Uri.parse("package:" + ctx.packageName))
@@ -141,17 +142,17 @@ fun SettingsScreen(
 
             BackupSection(unlock)
 
-            SettingsSection("Help and about") {
-                LinkRow("Help", UI.Chevron, onClick = onHelp)
-                LinkRow("Add the guide notes", UI.PlusBold) {
+            SettingsSection(Lang.str(R.string.help_and_about)) {
+                LinkRow(Lang.str(R.string.help), UI.Chevron, onClick = onHelp)
+                LinkRow(Lang.str(R.string.add_the_guide_notes), UI.PlusBold) {
                     Repo.scope.launch {
                         Guide.add(ctx.applicationContext)
                         withContext(Dispatchers.Main) {
-                            Toast.makeText(ctx, Lang.tr("Guide notes added to the Guide label"), Toast.LENGTH_SHORT).show()
+                            Toast.makeText(ctx, Lang.str(R.string.guide_notes_added_to_the_guide_label), Toast.LENGTH_SHORT).show()
                         }
                     }
                 }
-                LinkRow("Send feedback", UI.Chevron, onClick = onFeedback)
+                LinkRow(Lang.str(R.string.send_feedback), UI.Chevron, onClick = onFeedback)
                 // About: the app's icon, name and version.
                 Row(Modifier.fillMaxWidth().padding(vertical = 12.dp), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(14.dp)) {
                     Box(
@@ -171,13 +172,13 @@ fun SettingsScreen(
         }
     }
 
-    if (sortDialog) OptionDialog("Default sort order", SortOrder.entries.map { it to it.label }, settings.sortOrder,
+    if (sortDialog) OptionDialog(Lang.str(R.string.default_sort_order), SortOrder.entries.map { it to it.text }, settings.sortOrder,
         { v -> onChange { it.copy(sortOrder = v) } }, { sortDialog = false })
-    if (archiveDialog) OptionDialog("Keep recently deleted notes for", ARCHIVE_OPTIONS, settings.archiveDays,
+    if (archiveDialog) OptionDialog(Lang.str(R.string.keep_recently_deleted_notes_for), ARCHIVE_OPTIONS.map { it to archiveLabel(it) }, settings.archiveDays,
         { v -> onChange { it.copy(archiveDays = v) } }, { archiveDialog = false })
-    if (sizeDialog) OptionDialog("Text size", TextSize.entries.map { it to it.label }, settings.textSize,
+    if (sizeDialog) OptionDialog(Lang.str(R.string.text_size), TextSize.entries.map { it to it.text }, settings.textSize,
         { v -> onChange { it.copy(textSize = v) } }, { sizeDialog = false })
-    if (languageDialog) OptionDialog("Language", AppLanguage.entries.map { it to it.label }, settings.language,
+    if (languageDialog) OptionDialog(Lang.str(R.string.language), AppLanguage.entries.map { it to it.text }, settings.language,
         { v ->
             if (v != settings.language) {
                 onChange { it.copy(language = v) }
@@ -188,14 +189,14 @@ fun SettingsScreen(
                 while (c is ContextWrapper) { if (c is Activity) { c.recreate(); break }; c = c.baseContext }
             }
         }, { languageDialog = false })
-    if (widgetSizeDialog) OptionDialog("Widget text size", TextSize.entries.map { it to it.label }, settings.widgetTextSize,
+    if (widgetSizeDialog) OptionDialog(Lang.str(R.string.widget_text_size), TextSize.entries.map { it to it.text }, settings.widgetTextSize,
         { v -> onChange { it.copy(widgetTextSize = v) }; Widgets.refreshAll(ctx) }, { widgetSizeDialog = false })
 }
 
 /** The name of the chosen reminder sound ("Default" when you haven't picked one). */
 private fun soundName(ctx: Context, uri: String): String {
-    if (uri.isBlank()) return "Default"
-    return try { RingtoneManager.getRingtone(ctx, Uri.parse(uri))?.getTitle(ctx) ?: "Custom" } catch (_: Exception) { "Custom" }
+    if (uri.isBlank()) return Lang.str(R.string.default)
+    return try { RingtoneManager.getRingtone(ctx, Uri.parse(uri))?.getTitle(ctx) ?: Lang.str(R.string.custom) } catch (_: Exception) { Lang.str(R.string.custom) }
 }
 
 @Composable
@@ -252,14 +253,14 @@ fun HelpScreen(onBack: () -> Unit) {
     val topics = remember { Guide.topics() }
     var open by remember { mutableStateOf<Int?>(0) }
     Column(Modifier.fillMaxSize().background(C.bg)) {
-        ScreenHeader("Help", onBack)
+        ScreenHeader(Lang.str(R.string.help), onBack)
         LazyColumn(contentPadding = PaddingValues(start = 24.dp, end = 24.dp, top = 8.dp, bottom = 40.dp)) {
             itemsIndexed(topics) { i, (title, text) ->
                 val expanded = open == i
                 Column(Modifier.fillMaxWidth()) {
                     Row(
                         Modifier.fillMaxWidth().heightIn(min = 52.dp).clickable { open = if (expanded) null else i }
-                            .semantics { stateDescription = if (expanded) "Open" else "Closed" },
+                            .semantics { stateDescription = if (expanded) Lang.str(R.string.open) else Lang.str(R.string.closed) },
                         verticalAlignment = Alignment.CenterVertically,
                     ) {
                         Text(title, style = Ty.rowTitle, color = C.fg, modifier = Modifier.weight(1f))

@@ -7,6 +7,7 @@ import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.*
 import androidx.compose.material3.Icon
+import androidx.compose.material3.Text
 import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -14,6 +15,7 @@ import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.unit.dp
 import androidx.core.content.FileProvider
+import com.example.unutma.R
 import com.example.unutma.data.Backup
 import com.example.unutma.data.KeepImport
 import com.example.unutma.data.Repo
@@ -45,33 +47,27 @@ fun BackupSection(unlock: (onSuccess: () -> Unit) -> Unit) {
     }
 
     fun report(title: String, r: Backup.Result) {
-        message = title to buildString {
-            if (Lang.isPt) {
-                append("${r.notes} ${if (r.notes == 1) "nota guardada" else "notas guardadas"} na cópia.")
-                if (r.lockedLeftOut > 0) append(if (r.lockedLeftOut == 1) " 1 nota bloqueada não pôde ser desbloqueada e ficou de fora — tente novamente."
-                    else " ${r.lockedLeftOut} notas bloqueadas não puderam ser desbloqueadas e ficaram de fora — tente novamente.")
-            } else {
-                append("${r.notes} note${if (r.notes == 1) "" else "s"} backed up.")
-                if (r.lockedLeftOut > 0) append(" ${r.lockedLeftOut} locked note${if (r.lockedLeftOut == 1) "" else "s"} couldn't be unlocked and were left out — try again.")
-            }
-        }
+        message = title to buildList {
+            add(Lang.plural(R.plurals.backed_up, r.notes))
+            if (r.lockedLeftOut > 0) add(Lang.plural(R.plurals.locked_left_out, r.lockedLeftOut))
+        }.joinToString(" ")
     }
 
     val save = rememberLauncherForActivityResult(ActivityResultContracts.CreateDocument("application/zip")) { uri: Uri? ->
         if (uri != null) withUnlock {
-            busy = "Backing up…"
+            busy = Lang.str(R.string.backing_up)
             Repo.scope.launch {
                 val r = runCatching { ctx.contentResolver.openOutputStream(uri)?.use { Backup.write(ctx, it) } }
                 withContext(Dispatchers.Main) {
                     busy = null
-                    r.getOrNull()?.let { report("Backup saved", it) } ?: run { message = "Backup failed" to (r.exceptionOrNull()?.message ?: "Couldn't write the file.") }
+                    r.getOrNull()?.let { report(Lang.str(R.string.backup_saved), it) } ?: run { message = Lang.str(R.string.backup_failed) to (r.exceptionOrNull()?.message ?: Lang.str(R.string.couldnt_write_the_file)) }
                 }
             }
         }
     }
 
     fun share() = withUnlock {
-        busy = "Backing up…"
+        busy = Lang.str(R.string.backing_up)
         Repo.scope.launch {
             val r = runCatching {
                 val f = File(File(ctx.cacheDir, "exports").apply { mkdirs() }, Backup.fileName())
@@ -80,12 +76,12 @@ fun BackupSection(unlock: (onSuccess: () -> Unit) -> Unit) {
             }
             withContext(Dispatchers.Main) {
                 busy = null
-                val (f, res) = r.getOrNull() ?: run { message = "Backup failed" to (r.exceptionOrNull()?.message ?: ""); return@withContext }
-                if (res.lockedLeftOut > 0) report("Backup ready", res)
+                val (f, res) = r.getOrNull() ?: run { message = Lang.str(R.string.backup_failed) to (r.exceptionOrNull()?.message ?: ""); return@withContext }
+                if (res.lockedLeftOut > 0) report(Lang.str(R.string.backup_ready), res)
                 val uri = FileProvider.getUriForFile(ctx, ctx.packageName + ".files", f)
                 val send = Intent(Intent.ACTION_SEND).setType("application/zip").putExtra(Intent.EXTRA_STREAM, uri)
                     .addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)
-                ctx.startActivity(Intent.createChooser(send, "Share backup"))
+                ctx.startActivity(Intent.createChooser(send, Lang.str(R.string.share_backup)))
             }
         }
     }
@@ -93,53 +89,54 @@ fun BackupSection(unlock: (onSuccess: () -> Unit) -> Unit) {
     val zipTypes = arrayOf("application/zip", "application/x-zip-compressed", "application/octet-stream")
     val restore = rememberLauncherForActivityResult(ActivityResultContracts.OpenDocument()) { uri: Uri? ->
         if (uri == null) return@rememberLauncherForActivityResult
-        busy = "Restoring…"
+        busy = Lang.str(R.string.restoring)
         Repo.scope.launch {
             val r = runCatching { Backup.restore(ctx, uri) }
             withContext(Dispatchers.Main) {
                 busy = null
                 message = r.fold(
                     onSuccess = {
-                        if (Lang.isPt)
-                            "Restored" to "${it.notes} ${if (it.notes == 1) "nota adicionada" else "notas adicionadas"}" +
-                                (if (it.labels > 0) ", ${it.labels} ${if (it.labels == 1) "etiqueta" else "etiquetas"}" else "") + "." +
-                                (if (it.skipped > 0) " ${it.skipped} já existiam." else "") + " Os lembretes e as notas fixadas foram repostos."
-                        else "Restored" to "${it.notes} note${if (it.notes == 1) "" else "s"} added" + (if (it.labels > 0) ", ${it.labels} label${if (it.labels == 1) "" else "s"}" else "") + "." + (if (it.skipped > 0) " ${it.skipped} were already here." else "") + " Reminders and pins are set up again."
+                        Lang.str(R.string.restored) to buildList {
+                            add(Lang.plural(R.plurals.notes_added, it.notes) +
+                                (if (it.labels > 0) ", " + Lang.plural(R.plurals.n_labels, it.labels) else "") + ".")
+                            if (it.skipped > 0) add(Lang.str(R.string.restore_already_here, it.skipped))
+                            add(Lang.str(R.string.reminders_and_pins_are_set_up_again_suffix).trim())
+                        }.joinToString(" ")
                     },
-                    onFailure = { "Couldn't restore" to (it.message ?: "That file couldn't be read.") },
+                    onFailure = { Lang.str(R.string.couldnt_restore) to (it.message ?: Lang.str(R.string.that_file_couldnt_be_read)) },
                 )
             }
         }
     }
     val keep = rememberLauncherForActivityResult(ActivityResultContracts.OpenDocument()) { uri: Uri? ->
         if (uri == null) return@rememberLauncherForActivityResult
-        busy = "Importing from Google Keep…"
+        busy = Lang.str(R.string.importing_from_google_keep)
         Repo.scope.launch {
             val r = runCatching { KeepImport.run(ctx, uri) }
             withContext(Dispatchers.Main) {
                 busy = null
                 message = r.fold(
-                    onSuccess = { "Imported from Google Keep" to KeepImport.summary(it) },
-                    onFailure = { "Couldn't import" to (it.message ?: "That file couldn't be read.") },
+                    onSuccess = { Lang.str(R.string.imported_from_google_keep) to KeepImport.summary(it) },
+                    onFailure = { Lang.str(R.string.couldnt_import) to (it.message ?: Lang.str(R.string.that_file_couldnt_be_read)) },
                 )
             }
         }
     }
 
     Column(Modifier.fillMaxWidth()) {
-        Text("BACKUP", style = Ty.settingsHeader, color = C.muted, modifier = Modifier.padding(bottom = 4.dp))
-        BackupRow("Back up", UI.Share) { backupChoice = true }
-        BackupRow("Restore from a backup", UI.Restore) { restore.launch(zipTypes) }
-        BackupRow("Import from Google Keep", UI.Copy) { keep.launch(zipTypes) }
+        Text(Lang.str(R.string.backup_caps), style = Ty.settingsHeader, color = C.muted, modifier = Modifier.padding(bottom = 4.dp))
+        BackupRow(Lang.str(R.string.back_up), UI.Share) { backupChoice = true }
+        BackupRow(Lang.str(R.string.restore_from_a_backup), UI.Restore) { restore.launch(zipTypes) }
+        BackupRow(Lang.str(R.string.import_from_google_keep), UI.Copy) { keep.launch(zipTypes) }
     }
 
-    if (backupChoice) UDialog({ backupChoice = false }, "Back up") {
+    if (backupChoice) UDialog({ backupChoice = false }, Lang.str(R.string.back_up)) {
         Text(
-            "Everything goes into one file: notes, checklists, labels, the archive and recently deleted, pictures, voice notes and settings.",
+            Lang.str(R.string.backup_everything_goes),
             style = Ty.rowSub, color = C.muted, modifier = Modifier.padding(horizontal = 20.dp, vertical = 4.dp),
         )
-        DialogRow("Save it (Downloads, Google Drive…)", { backupChoice = false; save.launch(Backup.fileName()) }, UI.Archive)
-        DialogRow("Share it", { backupChoice = false; share() }, UI.Share)
+        DialogRow(Lang.str(R.string.save_it_downloads_google_drive), { backupChoice = false; save.launch(Backup.fileName()) }, UI.Archive)
+        DialogRow(Lang.str(R.string.share_it), { backupChoice = false; share() }, UI.Share)
     }
     busy?.let { text ->
         UDialog({}, null) { Text(text, style = Ty.row, color = C.fg, modifier = Modifier.padding(20.dp)) }

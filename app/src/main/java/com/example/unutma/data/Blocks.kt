@@ -2,6 +2,8 @@ package com.example.unutma.data
 
 import com.example.unutma.NOTE_TYPE_LIST
 import com.example.unutma.Note
+import com.example.unutma.R
+import com.example.unutma.util.Lang
 import com.example.unutma.util.logWarn
 import org.json.JSONArray
 import org.json.JSONObject
@@ -188,9 +190,9 @@ fun List<Block>.previewLine(): String {
     if (open.isNotEmpty()) return open.joinToString(" · ") {
         stripMarkdown(it.text).trim() + (if (it.qty != null) " ×${it.qty}" else "")
     }
-    if (any { it is CheckBlock }) return "All done"
-    if (hasImage()) return "Image"
-    if (hasAudio()) return "Voice note"
+    if (any { it is CheckBlock }) return Lang.str(R.string.all_done)
+    if (hasImage()) return Lang.str(R.string.image)
+    if (hasAudio()) return Lang.str(R.string.voice_note)
     return ""
 }
 
@@ -204,4 +206,4 @@ fun stripMarkdown(s: String): String =
         .replace(LINK_MARK, "$1")
 
 fun noteDisplayTitle(note: Note, blocks: List<Block> = parseBlocks(note)): String =
-    stripMarkdown(note.title).trim().ifBlank { blocks.previewLine().take(40).ifBlank { "Untitled" } }
+    stripMarkdown(note.title).trim().ifBlank { blocks.previewLine().take(40).ifBlank { Lang.str(R.string.untitled) } }

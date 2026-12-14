@@ -35,6 +35,7 @@ import com.example.unutma.notify.Notifier
 import com.example.unutma.notify.RequestCodes
 import com.example.unutma.ui.theme.swatch
 import com.example.unutma.util.Fmt
+import com.example.unutma.util.Lang
 import com.example.unutma.util.logWarn
 import com.example.unutma.util.tryOrLog
 import kotlinx.coroutines.launch
@@ -167,6 +168,9 @@ class QuickCaptureWidget : AppWidgetProvider() {
                 v.setOnClickPendingIntent(R.id.w_quick_list, Widgets.openApp(ctx, MainActivity.ACTION_NEW_LIST, RequestCodes.QUICK_NEW_LIST))
                 v.setOnClickPendingIntent(R.id.w_quick_mic, Widgets.openApp(ctx, MainActivity.ACTION_VOICE, RequestCodes.QUICK_VOICE))
                 v.setInt(R.id.w_quick_mic, "setColorFilter", Widgets.accent(ctx))
+                v.setContentDescription(R.id.w_quick_note, Lang.str(R.string.new_note))
+                v.setContentDescription(R.id.w_quick_list, Lang.str(R.string.new_checklist))
+                v.setContentDescription(R.id.w_quick_mic, Lang.str(R.string.talk_to_create_a_note))
                 mgr.updateAppWidget(id, v)
             }
         }
@@ -192,7 +196,7 @@ abstract class NoteWidgetBase : AppWidgetProvider() {
     /** Which notes can be chosen for this widget in the picker. */
     abstract fun accepts(note: Note): Boolean
     abstract fun build(ctx: Context, widgetId: Int, note: Note, label: Label?, room: WidgetRoom): RemoteViews
-    open val pickerTitle = "Choose a note"
+    open val pickerTitle: String get() = Lang.str(R.string.choose_a_note)
 
     /** Called after each redraw (a list widget reloads its rows here). */
     protected open fun afterUpdate(mgr: AppWidgetManager, widgetId: Int) {}
@@ -250,12 +254,13 @@ abstract class NoteWidgetBase : AppWidgetProvider() {
     private fun empty(ctx: Context, id: Int): RemoteViews =
         RemoteViews(ctx.packageName, R.layout.widget_empty).apply {
             setOnClickPendingIntent(R.id.w_empty_root, Widgets.configure(ctx, id, this@NoteWidgetBase.javaClass))
+            text(R.id.w_empty_text, Lang.str(R.string.tap_to_choose_a_note))
         }
 }
 
 /** Small countdown: big number of days until a countdown (or reminder). */
 class CountdownWidget : NoteWidgetBase() {
-    override val pickerTitle = "Choose a countdown"
+    override val pickerTitle: String get() = Lang.str(R.string.choose_a_countdown)
     override fun accepts(note: Note) = note.countdownAt != null || note.reminderAt != null || note.expiresAt != null
 
     override fun build(ctx: Context, widgetId: Int, note: Note, label: Label?, room: WidgetRoom): RemoteViews {
@@ -265,13 +270,13 @@ class CountdownWidget : NoteWidgetBase() {
         val diff = if (target == null) 0L else target - now
         // Days, or hours/minutes once it is less than a day away.
         val (number, unit) = when {
-            target == null || diff <= 0 -> 0L to "days"
-            diff < 60 * 60 * 1000L -> (diff / 60_000).coerceAtLeast(1) to "min"
-            diff < 24 * 60 * 60 * 1000L -> (diff / 3_600_000) to (if (diff / 3_600_000 == 1L) "hour" else "hours")
-            else -> Fmt.daysBetween(now, target).let { it to (if (it == 1L) "day" else "days") }
+            target == null || diff <= 0 -> 0L to Lang.str(R.string.unit_days)
+            diff < 60 * 60 * 1000L -> (diff / 60_000).coerceAtLeast(1) to Lang.str(R.string.unit_min)
+            diff < 24 * 60 * 60 * 1000L -> (diff / 3_600_000) to Lang.str(if (diff / 3_600_000 == 1L) R.string.unit_hour else R.string.unit_hours)
+            else -> Fmt.daysBetween(now, target).let { it to Lang.str(if (it == 1L) R.string.unit_day else R.string.unit_days) }
         }
         return RemoteViews(ctx.packageName, R.layout.widget_countdown).apply {
-            text(R.id.w_cd_label, (label?.name ?: "Countdown").uppercase())
+            text(R.id.w_cd_label, (label?.name ?: Lang.str(R.string.countdown)).uppercase())
             setTextColor(R.id.w_cd_label, color)
             text(R.id.w_cd_number, number.toString())
             setTextColor(R.id.w_cd_number, color)
@@ -293,7 +298,7 @@ class ListSmallWidget : DailyListWidget()
 
 /** Full checklist you can tick straight from the home screen. */
 class ListWidget : NoteWidgetBase() {
-    override val pickerTitle = "Choose a checklist"
+    override val pickerTitle: String get() = Lang.str(R.string.choose_a_checklist)
 
     override fun afterUpdate(mgr: AppWidgetManager, widgetId: Int) =
         mgr.notifyAppWidgetViewDataChanged(widgetId, R.id.w_list_items)
@@ -304,10 +309,12 @@ class ListWidget : NoteWidgetBase() {
         val blocks = parseBlocks(note)
         val (done, total) = blocks.checkProgress() ?: (0 to 0)
         return RemoteViews(ctx.packageName, R.layout.widget_list).apply {
-            text(R.id.w_l_label, (label?.name ?: "List").uppercase())
+            text(R.id.w_l_label, (label?.name ?: Lang.str(R.string.list)).uppercase())
             setTextColor(R.id.w_l_label, color)
             text(R.id.w_l_title, noteDisplayTitle(note, blocks))
             setImageViewBitmap(R.id.w_l_ring, Widgets.ring(ctx, done, total, color, 16, 2f))
+            setContentDescription(R.id.w_l_ring, Lang.str(R.string.n_of_n_done, done, total))
+            text(R.id.w_l_locked, Lang.str(R.string.locked_note))
             text(R.id.w_l_count, "$done/$total")
             setInt(R.id.w_l_rule, "setBackgroundColor", color)
             setOnClickPendingIntent(R.id.w_l_header, Widgets.openApp(ctx, MainActivity.ACTION_OPEN_NOTE, RequestCodes.LIST_OPEN + widgetId, note.id))
@@ -400,11 +407,11 @@ class NoteWidget : NoteWidgetBase() {
         val color = Widgets.labelColor(ctx, label)
         val blocks = parseBlocks(note)
         val remind = note.reminderAt
-        val body = if (note.isLocked) "Locked note" else
+        val body = if (note.isLocked) Lang.str(R.string.locked_note) else
             blocks.filterIsInstance<TextBlock>().joinToString("\n") { stripMarkdown(it.text) }.trim()
                 .ifBlank { blocks.previewLine() }
         return RemoteViews(ctx.packageName, R.layout.widget_note).apply {
-            text(R.id.w_n_label, (label?.name ?: "Note").uppercase())
+            text(R.id.w_n_label, (label?.name ?: Lang.str(R.string.note)).uppercase())
             setTextColor(R.id.w_n_label, color)
             setInt(R.id.w_n_dot, "setColorFilter", color)
             if (remind != null) {
@@ -412,6 +419,7 @@ class NoteWidget : NoteWidgetBase() {
                 text(R.id.w_n_remind_text, Fmt.reminderShort(remind))
                 setTextColor(R.id.w_n_remind_text, color)
                 setInt(R.id.w_n_bell, "setColorFilter", color)
+                setContentDescription(R.id.w_n_bell, Lang.str(R.string.reminder))
             } else setViewVisibility(R.id.w_n_remind, View.GONE)
             text(R.id.w_n_title, noteDisplayTitle(note, blocks))
             text(R.id.w_n_body, body)

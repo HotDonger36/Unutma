@@ -23,6 +23,7 @@ import com.example.unutma.data.parseBlocks
 import com.example.unutma.data.stripMarkdown
 import com.example.unutma.notify.Notifier
 import com.example.unutma.notify.RequestCodes
+import com.example.unutma.util.Lang
 import kotlinx.coroutines.runBlocking
 
 /** Several notes at once as cards (all notes, or one label's — chosen in Widget settings) and a + button. */
@@ -45,6 +46,8 @@ class NotesListWidget : AppWidgetProvider() {
                 @Suppress("DEPRECATION")
                 v.setRemoteAdapter(R.id.w_ns_list, svc)
                 v.setEmptyView(R.id.w_ns_list, R.id.w_ns_empty)
+                v.setTextViewText(R.id.w_ns_empty, Lang.str(R.string.no_notes_yet))
+                v.setContentDescription(R.id.w_ns_fab, Lang.str(R.string.new_note))
                 // Tapping a card opens that note (the card fills in which one).
                 val open = Intent(ctx, MainActivity::class.java).apply {
                     action = MainActivity.ACTION_OPEN_NOTE
@@ -71,7 +74,7 @@ class NotesListWidget : AppWidgetProvider() {
 
         /** Up to three lines for a card: the text, then the items still to do. */
         fun preview(note: Note): String {
-            if (note.isLocked) return "Locked"
+            if (note.isLocked) return Lang.str(R.string.locked)
             val blocks = parseBlocks(note)
             val lines = ArrayList<String>()
             for (b in blocks) when (b) {

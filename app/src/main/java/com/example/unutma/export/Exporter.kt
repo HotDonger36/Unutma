@@ -25,6 +25,7 @@ import com.example.unutma.data.noteDisplayTitle
 import com.example.unutma.data.plainText
 import com.example.unutma.data.stripMarkdown
 import com.example.unutma.util.Fmt
+import com.example.unutma.util.Lang
 import com.example.unutma.util.tryOrLog
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
@@ -47,7 +48,7 @@ object Exporter {
             putExtra(Intent.EXTRA_SUBJECT, title)
             putExtra(Intent.EXTRA_TEXT, (if (note.title.isNotBlank()) note.title + "\n\n" else "") + blocks.plainText())
         }
-        ctx.startActivity(Intent.createChooser(send, "Share note").addFlags(Intent.FLAG_ACTIVITY_NEW_TASK))
+        ctx.startActivity(Intent.createChooser(send, Lang.str(R.string.share_note)).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK))
     }
 
     private fun shareFile(ctx: Context, file: File, mime: String, title: String) {
@@ -58,7 +59,7 @@ object Exporter {
             putExtra(Intent.EXTRA_SUBJECT, title)
             addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)
         }
-        ctx.startActivity(Intent.createChooser(send, "Share note").addFlags(Intent.FLAG_ACTIVITY_NEW_TASK))
+        ctx.startActivity(Intent.createChooser(send, Lang.str(R.string.share_note)).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK))
     }
 
     private fun font(ctx: Context, id: Int): Typeface =
@@ -104,9 +105,9 @@ object Exporter {
         text(noteDisplayTitle(note, blocks), medium, 22f, pal.fg, spacing = 1.1f)
         y += 6 * scale
         val meta = buildList {
-            note.reminderAt?.let { add("Reminder " + Fmt.dateTime(it)) }
+            note.reminderAt?.let { add(Lang.str(R.string.reminder_prefix) + Fmt.dateTime(it)) }
             note.countdownAt?.let { add(Fmt.dateTime(it) + " · " + Fmt.countdown(it, long = true)) }
-            note.expiresAt?.let { add("Expires " + Fmt.dayMonth(it)) }
+            note.expiresAt?.let { add(Lang.str(R.string.expires_prefix) + Fmt.dayMonth(it)) }
         }.joinToString("  ·  ")
         if (meta.isNotEmpty()) text(meta, mono, 9f, pal.muted)
         y += 16 * scale
@@ -149,7 +150,7 @@ object Exporter {
                     y += h + 12 * scale
                 }
                 is AudioBlock -> {
-                    text("Voice note · " + (b.durationMs / 1000).let { "%d:%02d".format(it / 60, it % 60) }, mono, 10f, pal.muted)
+                    text(Lang.str(R.string.voice_note_prefix) + (b.durationMs / 1000).let { "%d:%02d".format(it / 60, it % 60) }, mono, 10f, pal.muted)
                     y += 8 * scale
                 }
             }

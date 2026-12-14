@@ -14,6 +14,7 @@ import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.ModalBottomSheet
+import androidx.compose.material3.Text
 import androidx.compose.material3.rememberModalBottomSheetState
 import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
@@ -40,6 +41,7 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.example.unutma.Label
 import com.example.unutma.Note
+import com.example.unutma.R
 import com.example.unutma.RESET_DAILY
 import com.example.unutma.RESET_NONE
 import com.example.unutma.RESET_WEEKLY
@@ -143,9 +145,9 @@ private fun dateOf(day: Long) = SimpleDateFormat("d", Lang.locale).format(Date(R
 
 private fun daySummary(sq: Routines.DaySquare): String =
     SimpleDateFormat("EEEE d MMMM", Lang.locale).format(Date(Routines.startOf(sq.day))) + ": " + when {
-        !sq.scheduled -> "not due"
-        sq.future -> "to come"
-        else -> "${sq.percent}% done"
+        !sq.scheduled -> Lang.str(R.string.not_due)
+        sq.future -> Lang.str(R.string.to_come)
+        else -> Lang.str(R.string.percent_done, sq.percent)
     }
 
 /** One day's square, filled to its %. */
@@ -184,9 +186,13 @@ private fun TickBox(color: Color, description: String, onTick: () -> Unit) {
 }
 
 private fun streakText(mode: String, streak: Int, best: Int): String {
-    val unit = if (mode == RESET_WEEKLY) "week" else if (mode.startsWith("MONTHLY:")) "month" else "day"
-    val s = if (streak == 1) "1 $unit" else "$streak ${unit}s"
-    return if (best > streak) "$s · best $best" else s
+    val unit = when {
+        mode == RESET_WEEKLY -> R.plurals.weeks
+        mode.startsWith("MONTHLY:") -> R.plurals.months
+        else -> R.plurals.days
+    }
+    val s = Lang.plural(unit, streak)
+    return if (best > streak) Lang.str(R.string.streak_best, s, best) else s
 }
 
 /**
@@ -211,9 +217,9 @@ private fun DayDetailsDialog(r: RoutineInfo, sq: Routines.DaySquare, onChanged: 
                 DaySquareBox(sq.copy(percent = percent), r.color, 28.dp)
                 Text(
                     when {
-                        !sq.scheduled -> "Not due this day"
-                        sq.future -> "Still to come"
-                        else -> "$percent% done"
+                        !sq.scheduled -> Lang.str(R.string.not_due_this_day)
+                        sq.future -> Lang.str(R.string.still_to_come)
+                        else -> Lang.str(R.string.percent_done, percent)
                     },
                     style = Ty.rowTitle, color = C.fg,
                 )
@@ -221,7 +227,7 @@ private fun DayDetailsDialog(r: RoutineInfo, sq: Routines.DaySquare, onChanged: 
             when {
                 sq.future -> Unit
                 canEdit -> {
-                    Text("Tap an item to change what you did that day.", style = Ty.rowSub, color = C.muted)
+                    Text(Lang.str(R.string.tap_an_item_to_change_what_you_did_that_day), style = Ty.rowSub, color = C.muted)
                     // The items now in the checklist, then any ticked back then that have since been renamed or removed.
                     (names + ticked.filter { it !in names }).forEach { t ->
                         val on = t in ticked
@@ -233,7 +239,7 @@ private fun DayDetailsDialog(r: RoutineInfo, sq: Routines.DaySquare, onChanged: 
                                     percent = if (names.isEmpty()) 0 else ticked.size.coerceAtMost(names.size) * 100 / names.size
                                     onChanged()
                                 }
-                                .semantics { contentDescription = (if (on) "Done: " else "Not done: ") + t }
+                                .semantics { contentDescription = (if (on) Lang.str(R.string.done_prefix) else Lang.str(R.string.not_done_prefix)) + t }
                                 .padding(vertical = 6.dp),
                             verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(10.dp),
                         ) {
@@ -245,8 +251,8 @@ private fun DayDetailsDialog(r: RoutineInfo, sq: Routines.DaySquare, onChanged: 
                         }
                     }
                 }
-                ticked.isEmpty() && recorded == null -> Text("Which items were ticked is only kept from version 1.2 on.", style = Ty.rowSub, color = C.muted)
-                ticked.isEmpty() -> Text("Nothing was ticked.", style = Ty.rowSub, color = C.muted)
+                ticked.isEmpty() && recorded == null -> Text(Lang.str(R.string.which_items_were_ticked_is_only_kept_from), style = Ty.rowSub, color = C.muted)
+                ticked.isEmpty() -> Text(Lang.str(R.string.nothing_was_ticked), style = Ty.rowSub, color = C.muted)
                 else -> ticked.forEach { t ->
                     Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(10.dp)) {
                         Box(Modifier.size(14.dp).clip(RoundedCornerShape(3.dp)).background(r.color))
@@ -257,7 +263,7 @@ private fun DayDetailsDialog(r: RoutineInfo, sq: Routines.DaySquare, onChanged: 
         }
         Row(Modifier.fillMaxWidth().padding(horizontal = 8.dp, vertical = 4.dp)) {
             Spacer(Modifier.weight(1f))
-            TextButtonU("Close", onDismiss)
+            TextButtonU(Lang.str(R.string.close), onDismiss)
         }
     }
 }
@@ -272,15 +278,15 @@ fun RoutinesScreen(routines: List<RoutineInfo>, onOpen: (Note) -> Unit, onTick: 
     var version by remember { mutableIntStateOf(0) }
     val screenCtx = LocalContext.current
     Column(Modifier.fillMaxSize().background(C.bg).statusBarsPadding()) {
-        Text("Routines", style = Ty.screenTitle, color = C.fg, modifier = Modifier.padding(start = 24.dp, top = 30.dp, bottom = 6.dp))
+        Text(Lang.str(R.string.routines), style = Ty.screenTitle, color = C.fg, modifier = Modifier.padding(start = 24.dp, top = 30.dp, bottom = 6.dp))
         Text(
-            "Checklists that untick themselves on a schedule. Finish every box on the days they're due to grow the streak.",
+            Lang.str(R.string.routines_intro),
             style = Ty.rowSub, color = C.muted, modifier = Modifier.padding(horizontal = 24.dp),
         )
         if (routines.isEmpty()) {
             Box(Modifier.fillMaxSize().padding(40.dp), contentAlignment = Alignment.Center) {
                 Text(
-                    "No routines yet.\nOpen a checklist, tap Details › Repeat, and choose when it should come back.",
+                    Lang.str(R.string.routines_none_yet),
                     style = Ty.rowSub, color = C.muted, textAlign = TextAlign.Center,
                 )
             }
@@ -301,16 +307,16 @@ fun RoutinesScreen(routines: List<RoutineInfo>, onOpen: (Note) -> Unit, onTick: 
                         Dot(r.color, 8.dp)
                         Text(r.title, style = Ty.rowTitle, color = C.fg, maxLines = 1, overflow = TextOverflow.Ellipsis, modifier = Modifier.weight(1f))
                         Text(streakText(r.note.resetMode, streak, best), style = Ty.mono, color = r.color)
-                        IconBtn(UI.Calendar, "Month view", { monthFor = r }, tint = C.muted, iconSize = 16.dp)
+                        IconBtn(UI.Calendar, Lang.str(R.string.month_view), { monthFor = r }, tint = C.muted, iconSize = 16.dp)
                     }
                     Row(verticalAlignment = Alignment.CenterVertically) {
                         when {
-                            r.note.isLocked -> Text("Locked", style = Ty.rowSub, color = C.muted)
+                            r.note.isLocked -> Text(Lang.str(R.string.locked), style = Ty.rowSub, color = C.muted)
                             r.nextText != null -> {
-                                TickBox(r.color, "Tick ${r.nextText}") { onTick(r.note, r.nextIndex) }
+                                TickBox(r.color, Lang.str(R.string.tick_item, r.nextText)) { onTick(r.note, r.nextIndex) }
                                 Text(r.nextText, style = Ty.row, color = C.body, maxLines = 1, overflow = TextOverflow.Ellipsis, modifier = Modifier.weight(1f))
                             }
-                            else -> Text(if (r.dueToday) "All done" else "Not due today", style = Ty.rowSub, color = if (r.dueToday) r.color else C.muted)
+                            else -> Text(if (r.dueToday) Lang.str(R.string.all_done) else Lang.str(R.string.not_due_today), style = Ty.rowSub, color = if (r.dueToday) r.color else C.muted)
                         }
                         Spacer(Modifier.weight(0.01f))
                         Text("${r.done}/${r.total}", style = Ty.mono, color = C.muted)
@@ -318,7 +324,7 @@ fun RoutinesScreen(routines: List<RoutineInfo>, onOpen: (Note) -> Unit, onTick: 
                     SwipeWeeks(
                         weeksBack,
                         onChange = { weeksBack = it.coerceAtLeast(0) },
-                        label = if (weeksBack == 0) "This week" else "Week of " + SimpleDateFormat("d MMM", Lang.locale).format(Date(Routines.startOf(monday))),
+                        label = if (weeksBack == 0) Lang.str(R.string.this_week) else Lang.str(R.string.week_of_prefix) + SimpleDateFormat("d MMM", Lang.locale).format(Date(Routines.startOf(monday))),
                     ) { WeekStrip(week, r.color, Modifier.fillMaxWidth(), onDay = { sq -> dayFor = r to sq }) }
                     Text(Routines.describe(r.note.resetMode), style = Ty.mono, color = C.faint)
                 }
@@ -344,7 +350,7 @@ private fun SwipeWeeks(page: Int, onChange: (Int) -> Unit, label: String, conten
     Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
         Row(verticalAlignment = Alignment.CenterVertically) {
             Text(label, style = Ty.mono, color = C.muted, modifier = Modifier.weight(1f))
-            if (page > 0) Text("Back to now", style = Ty.mono, color = C.accent, modifier = Modifier.clickable { onChange(0) })
+            if (page > 0) Text(Lang.str(R.string.back_to_now), style = Ty.mono, color = C.accent, modifier = Modifier.clickable { onChange(0) })
         }
         Box(
             Modifier
@@ -359,8 +365,8 @@ private fun SwipeWeeks(page: Int, onChange: (Int) -> Unit, label: String, conten
                 )
                 .semantics {
                     customActions = listOf(
-                        CustomAccessibilityAction("Earlier") { onChange(page + 1); true },
-                        CustomAccessibilityAction("Later") { onChange(page - 1); true },
+                        CustomAccessibilityAction(Lang.str(R.string.earlier)) { onChange(page + 1); true },
+                        CustomAccessibilityAction(Lang.str(R.string.later)) { onChange(page - 1); true },
                     )
                 },
         ) { content() }
@@ -397,18 +403,18 @@ private fun RoutineMonthSheet(r: RoutineInfo, version: Int, onDay: (Routines.Day
                 Text(r.title, style = Ty.rowTitle, color = C.fg, modifier = Modifier.weight(1f), maxLines = 1, overflow = TextOverflow.Ellipsis)
             }
             Row(verticalAlignment = Alignment.CenterVertically) {
-                IconBtn(UI.Back, "Earlier month", { monthsBack++ }, tint = C.fg, iconSize = 16.dp)
+                IconBtn(UI.Back, Lang.str(R.string.earlier_month), { monthsBack++ }, tint = C.fg, iconSize = 16.dp)
                 Text(
                     SimpleDateFormat("MMMM yyyy", Lang.locale).format(cal.time),
                     style = Ty.rowTitle, color = C.fg, textAlign = TextAlign.Center, modifier = Modifier.weight(1f),
                 )
-                IconBtn(UI.Chevron, "Later month", { monthsBack = (monthsBack - 1).coerceAtLeast(0) }, tint = C.fg, enabled = monthsBack > 0, iconSize = 16.dp)
+                IconBtn(UI.Chevron, Lang.str(R.string.later_month), { monthsBack = (monthsBack - 1).coerceAtLeast(0) }, tint = C.fg, enabled = monthsBack > 0, iconSize = 16.dp)
             }
             Row(horizontalArrangement = Arrangement.spacedBy(24.dp)) {
-                Column { Text("BEST STREAK", style = Ty.settingsHeader, color = C.muted); Text("$best", style = Ty.monoValue, color = r.color) }
-                Column { Text("MONTH AVERAGE", style = Ty.settingsHeader, color = C.muted); Text(avg?.let { "$it%" } ?: "–", style = Ty.monoValue, color = r.color) }
+                Column { Text(Lang.str(R.string.best_streak_caps), style = Ty.settingsHeader, color = C.muted); Text("$best", style = Ty.monoValue, color = r.color) }
+                Column { Text(Lang.str(R.string.month_average_caps), style = Ty.settingsHeader, color = C.muted); Text(avg?.let { "$it%" } ?: "–", style = Ty.monoValue, color = r.color) }
             }
-            SwipeWeeks(monthsBack, onChange = { monthsBack = it.coerceAtLeast(0) }, label = "Swipe for other months") {
+            SwipeWeeks(monthsBack, onChange = { monthsBack = it.coerceAtLeast(0) }, label = Lang.str(R.string.swipe_for_other_months)) {
                 Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
                     Row(Modifier.fillMaxWidth()) {
                         Routines.DAY_NAMES.forEach { n ->
@@ -454,12 +460,12 @@ fun RoutineDialog(mode: String, onPick: (String) -> Unit, onDismiss: () -> Unit)
     var startPicker by remember { mutableStateOf(false) }
     var days by remember { mutableStateOf(Routines.weekdays(mode).ifEmpty { setOf(1, 2, 3, 4, 5) }) }
     var every by remember { mutableIntStateOf(Routines.every(mode)?.first ?: 2) }
-    UDialog(onDismiss, "Repeat") {
+    UDialog(onDismiss, Lang.str(R.string.repeat)) {
         Text(
-            "A routine unticks its boxes when it's due again, and keeps a streak of the days you finish it.",
+            Lang.str(R.string.routine_explained),
             style = Ty.rowSub, color = C.muted, modifier = Modifier.padding(horizontal = 20.dp, vertical = 4.dp),
         )
-        listOf(RESET_NONE to "Off", RESET_DAILY to "Every day", RESET_WEEKLY to "Every week (unticks on Monday)", "DAYS" to "On chosen days", "EVERY" to "Every few days", "MONTHLY" to "Every month")
+        listOf(RESET_NONE to Lang.str(R.string.off), RESET_DAILY to Lang.str(R.string.every_day), RESET_WEEKLY to Lang.str(R.string.every_week_unticks_on_monday), "DAYS" to Lang.str(R.string.on_chosen_days), "EVERY" to Lang.str(R.string.every_few_days), "MONTHLY" to Lang.str(R.string.every_month))
             .forEach { (k, name) -> DialogRow(name, { kind = k }, if (kind == k) UI.Tick else null, iconTint = C.accent) }
         if (kind == "DAYS") Row(Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 6.dp), horizontalArrangement = Arrangement.SpaceBetween) {
             for (d in 1..7) {
@@ -468,35 +474,35 @@ fun RoutineDialog(mode: String, onPick: (String) -> Unit, onDismiss: () -> Unit)
                     Modifier.size(38.dp).clip(CircleShape).background(if (on) C.accent else Color.Transparent)
                         .border(1.dp, if (on) C.accent else C.menuBorder, CircleShape)
                         .clickable(role = Role.Checkbox) { days = if (on) days - d else days + d }
-                        .semantics { contentDescription = Routines.DAY_NAMES[d - 1] + if (on) ", on" else ", off" },
+                        .semantics { contentDescription = Routines.DAY_NAMES[d - 1] + Lang.str(if (on) R.string.state_on_suffix else R.string.state_off_suffix) },
                     contentAlignment = Alignment.Center,
                 ) { Text(Routines.dayShort2(d), style = Ty.mono, color = if (on) C.bg else C.muted) }
             }
         }
         if (kind == "EVERY") Row(Modifier.fillMaxWidth().padding(horizontal = 20.dp, vertical = 6.dp), verticalAlignment = Alignment.CenterVertically) {
-            Text("Every", style = Ty.row, color = C.fg)
-            IconBtn(UI.Minus, "Fewer days", { every = (every - 1).coerceAtLeast(2) }, iconSize = 16.dp)
+            Text(Lang.str(R.string.every), style = Ty.row, color = C.fg)
+            IconBtn(UI.Minus, Lang.str(R.string.fewer_days), { every = (every - 1).coerceAtLeast(2) }, iconSize = 16.dp)
             Text("$every", style = Ty.monoValue, color = C.fg)
-            IconBtn(UI.PlusBold, "More days", { every = (every + 1).coerceAtMost(30) }, iconSize = 16.dp)
-            Text("days", style = Ty.row, color = C.fg)
+            IconBtn(UI.PlusBold, Lang.str(R.string.more_days), { every = (every + 1).coerceAtMost(30) }, iconSize = 16.dp)
+            Text(Lang.str(R.string.days), style = Ty.row, color = C.fg)
         }
         if (kind == "EVERY" || kind == "MONTHLY") {
             Row(
                 Modifier.fillMaxWidth().clickable(role = Role.Button) { startPicker = true }.padding(horizontal = 20.dp, vertical = 10.dp),
                 verticalAlignment = Alignment.CenterVertically,
             ) {
-                Text("Starts", style = Ty.row, color = C.fg, modifier = Modifier.weight(1f))
+                Text(Lang.str(R.string.starts), style = Ty.row, color = C.fg, modifier = Modifier.weight(1f))
                 Text(Fmt.date(Routines.startOf(start)), style = Ty.monoValue, color = C.accent)
             }
             if (kind == "MONTHLY") Text(
-                "Comes back on day ${Routines.dayOfMonth(start)} of every month (the last day of shorter months).",
+                Lang.str(R.string.monthly_comes_back, Routines.dayOfMonth(start)),
                 style = Ty.rowSub, color = C.muted, modifier = Modifier.padding(horizontal = 20.dp, vertical = 2.dp),
             )
         }
         Row(Modifier.fillMaxWidth().padding(horizontal = 8.dp, vertical = 4.dp)) {
             Spacer(Modifier.weight(1f))
-            TextButtonU("Cancel", onDismiss, color = C.muted)
-            TextButtonU("Save", {
+            TextButtonU(Lang.str(R.string.cancel), onDismiss, color = C.muted)
+            TextButtonU(Lang.str(R.string.save), {
                 val picked = when (kind) {
                     "DAYS" -> if (days.isEmpty()) RESET_NONE else Routines.weekdaysMode(days)
                     "EVERY" -> Routines.everyMode(every, start)

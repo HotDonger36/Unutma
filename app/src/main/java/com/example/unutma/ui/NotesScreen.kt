@@ -19,6 +19,7 @@ import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.material3.Icon
+import androidx.compose.material3.Text
 import androidx.compose.runtime.*
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.ui.Alignment
@@ -48,6 +49,7 @@ import com.example.unutma.Label
 import com.example.unutma.NOTE_TYPE_LIST
 import com.example.unutma.NOTE_TYPE_TEXT
 import com.example.unutma.Note
+import com.example.unutma.R
 import com.example.unutma.data.Prefs
 import com.example.unutma.data.Routines
 import com.example.unutma.data.SortOrder
@@ -55,6 +57,7 @@ import com.example.unutma.ui.theme.C
 import com.example.unutma.ui.theme.Ty
 import com.example.unutma.ui.theme.labelColor
 import com.example.unutma.util.Fmt
+import com.example.unutma.util.Lang
 import kotlin.math.abs
 
 @OptIn(ExperimentalFoundationApi::class)
@@ -203,16 +206,16 @@ fun NotesScreen(
                     searching -> SearchBar(query, { query = it }, onClose = { searching = false; query = ""; filters = emptySet() })
                     else -> Row(verticalAlignment = Alignment.CenterVertically) {
                         Text("UNUTMA", style = Ty.logo, color = C.logo, modifier = Modifier.weight(1f).semantics { contentDescription = "Unutma" })
-                        IconBtn(UI.Search, "Search", { searching = true })
+                        IconBtn(UI.Search, Lang.str(R.string.search), { searching = true })
                         Box {
-                            IconBtn(UI.More, "More options", { menuOpen = true }, tint = if (menuOpen) C.logo else C.icon)
+                            IconBtn(UI.More, Lang.str(R.string.more_options), { menuOpen = true }, tint = if (menuOpen) C.logo else C.icon)
                             UMenu(menuOpen, { menuOpen = false }, DpOffset((-4).dp, 4.dp)) {
-                                UMenuItem("Archive", { menuOpen = false; onArchive() })
-                                UMenuItem("Recently deleted", { menuOpen = false; onDeleted() })
-                                UMenuItem("Manage labels", { menuOpen = false; onLabels() })
-                                UMenuItem("Select notes", { menuOpen = false; selecting = true })
+                                UMenuItem(Lang.str(R.string.archive), { menuOpen = false; onArchive() })
+                                UMenuItem(Lang.str(R.string.recently_deleted), { menuOpen = false; onDeleted() })
+                                UMenuItem(Lang.str(R.string.manage_labels), { menuOpen = false; onLabels() })
+                                UMenuItem(Lang.str(R.string.select_notes), { menuOpen = false; selecting = true })
                                 UMenuDivider()
-                                UMenuItem("Settings", { menuOpen = false; onSettings() }, icon = UI.Sliders, iconTint = C.accent, color = C.fg)
+                                UMenuItem(Lang.str(R.string.settings), { menuOpen = false; onSettings() }, icon = UI.Sliders, iconTint = C.accent, color = C.fg)
                             }
                         }
                     }
@@ -225,7 +228,7 @@ fun NotesScreen(
                     horizontalArrangement = Arrangement.spacedBy(8.dp),
                 ) {
                     NoteFilter.entries.forEach { f ->
-                        FilterChipMini(f.label, f in filters) { filters = if (f in filters) filters - f else filters + f }
+                        FilterChipMini(Lang.str(f.label), f in filters) { filters = if (f in filters) filters - f else filters + f }
                     }
                 }
             }
@@ -259,7 +262,7 @@ fun NotesScreen(
                         item(key = "h_" + s.key) {
                             if (si > 0) Spacer(Modifier.height(22.dp))
                             SectionHeader(
-                                s.label?.name ?: if (labels.isEmpty()) "Notes" else "No label", s.rows.size, color,
+                                s.label?.name ?: if (labels.isEmpty()) Lang.str(R.string.notes) else Lang.str(R.string.no_label), s.rows.size, color,
                                 collapsed = folded,
                                 onToggle = if (tab == null && q.isEmpty()) ({ toggleSection(s.key) }) else null,
                             )
@@ -312,9 +315,9 @@ fun NotesScreen(
                 verticalArrangement = Arrangement.spacedBy(14.dp),
             ) {
                 if (fabOpen) {
-                    FabOption("Talk to create", UI.Mic, C.accent) { fabOpen = false; onVoice() }
-                    FabOption("Checklist", UI.Checkbox, C.logo) { fabOpen = false; onNew(NOTE_TYPE_LIST, tab) }
-                    FabOption("Note", UI.Text, C.logo) { fabOpen = false; onNew(NOTE_TYPE_TEXT, tab) }
+                    FabOption(Lang.str(R.string.talk_to_create), UI.Mic, C.accent) { fabOpen = false; onVoice() }
+                    FabOption(Lang.str(R.string.checklist), UI.Checkbox, C.logo) { fabOpen = false; onNew(NOTE_TYPE_LIST, tab) }
+                    FabOption(Lang.str(R.string.note), UI.Text, C.logo) { fabOpen = false; onNew(NOTE_TYPE_TEXT, tab) }
                 }
                 Box(
                     Modifier
@@ -327,7 +330,7 @@ fun NotesScreen(
                             onClick = { fabOpen = false; onNew(NOTE_TYPE_TEXT, tab) },
                             onLongClick = { fabOpen = !fabOpen },
                         )
-                        .semantics { contentDescription = "New note. Long-press for checklist or voice" },
+                        .semantics { contentDescription = Lang.str(R.string.new_note_long_press_for_checklist_or_voice) },
                     contentAlignment = Alignment.Center,
                 ) {
                     Icon(if (fabOpen) UI.Close else UI.Plus, null, tint = C.logo, modifier = Modifier.size(22.dp))
@@ -346,9 +349,9 @@ fun NotesScreen(
     if (confirmDelete) {
         val n = selection.size
         ConfirmDialog(
-            "Delete ${if (n == 1) "note" else "$n notes"}?",
-            "Deleted notes stay in the archive for a while, so you can still restore them.",
-            "Delete",
+            if (n == 1) Lang.str(R.string.delete_note_q) else Lang.plural(R.plurals.delete_n_notes_q, n),
+            Lang.str(R.string.deleted_notes_stay_in_the_archive_for_a),
+            Lang.str(R.string.delete),
             { onDeleteNotes(selection); selection = emptySet(); selecting = false },
             { confirmDelete = false },
         )
@@ -385,7 +388,7 @@ private fun LabelTabs(labels: List<Label>, selected: Int?, onSelect: (Int?) -> U
             Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()).padding(horizontal = 24.dp),
             horizontalArrangement = Arrangement.spacedBy(18.dp),
         ) {
-            Tab("All", null, selected == null) { onSelect(null) }
+            Tab(Lang.str(R.string.all), null, selected == null) { onSelect(null) }
             order.forEach { l ->
                 key(l.id) {
                     val dragging = dragId == l.id
@@ -447,7 +450,7 @@ private fun NoteRowView(
             .fillMaxWidth()
             .background(if (selected) C.selected else Color.Transparent)
             // Tap opens the note (or ticks it while selecting); hold selects it.
-            .combinedClickable(onClick = onClick, onLongClick = onSelect, onLongClickLabel = "Select")
+            .combinedClickable(onClick = onClick, onLongClick = onSelect, onLongClickLabel = Lang.str(R.string.select))
     ) {
         Row(Modifier.fillMaxWidth().padding(vertical = 14.dp), horizontalArrangement = Arrangement.spacedBy(12.dp)) {
             if (inSelection) {
@@ -457,18 +460,18 @@ private fun NoteRowView(
                         .background(if (selected) C.accent else Color.Transparent)
                         .border(1.5.dp, if (selected) C.accent else C.faint, CircleShape),
                     contentAlignment = Alignment.Center,
-                ) { if (selected) Icon(UI.Tick, "Selected", tint = C.bg, modifier = Modifier.size(14.dp)) }
+                ) { if (selected) Icon(UI.Tick, Lang.str(R.string.selected), tint = C.bg, modifier = Modifier.size(14.dp)) }
             } else Box(Modifier.padding(top = 8.dp)) { Dot(color) }
             Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(3.dp)) {
                 Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                     Text(r.title, style = Ty.rowTitle, color = C.fg, maxLines = 1, overflow = TextOverflow.Ellipsis, modifier = Modifier.weight(1f, fill = false))
-                    if (n.isPinned) Icon(UI.PinTop, "Pinned to the top", tint = C.muted, modifier = Modifier.size(13.dp))
-                    if (n.pinnedToBar) Icon(UI.PinBarBold, "Pinned to the notification bar", tint = C.muted, modifier = Modifier.size(13.dp))
-                    if (n.isLocked) Icon(UI.Lock, "Locked", tint = C.muted, modifier = Modifier.size(13.dp))
+                    if (n.isPinned) Icon(UI.PinTop, Lang.str(R.string.pinned_to_the_top), tint = C.muted, modifier = Modifier.size(13.dp))
+                    if (n.pinnedToBar) Icon(UI.PinBarBold, Lang.str(R.string.pinned_to_the_notification_bar), tint = C.muted, modifier = Modifier.size(13.dp))
+                    if (n.isLocked) Icon(UI.Lock, Lang.str(R.string.locked), tint = C.muted, modifier = Modifier.size(13.dp))
                 }
                 val sub = when {
-                    n.isLocked -> "Locked"
-                    Routines.isRoutine(n) -> Routines.describe(n.resetMode) + (if (r.preview.isNotEmpty() && r.preview != "All done") " · " + r.preview else "")
+                    n.isLocked -> Lang.str(R.string.locked)
+                    Routines.isRoutine(n) -> Routines.describe(n.resetMode) + (if (r.preview.isNotEmpty() && r.preview != Lang.str(R.string.all_done)) " · " + r.preview else "")
                     else -> r.preview
                 }
                 if (sub.isNotEmpty()) Text(sub, style = Ty.rowSub, color = C.muted, maxLines = 1, overflow = TextOverflow.Ellipsis)
@@ -481,7 +484,7 @@ private fun NoteRowView(
                 when {
                     remind != null -> Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(5.dp)) {
                         val c = if (Fmt.isSoon(remind)) color else C.muted
-                        Icon(UI.BellBold, "Reminder", tint = c, modifier = Modifier.size(11.dp))
+                        Icon(UI.BellBold, Lang.str(R.string.reminder), tint = c, modifier = Modifier.size(11.dp))
                         Text(Fmt.reminderShort(remind, now), style = Ty.mono, color = c)
                     }
                     countdown != null -> Text(Fmt.countdown(countdown, now), style = Ty.mono, color = if (Fmt.isSoon(countdown)) color else C.muted)
@@ -495,7 +498,7 @@ private fun NoteRowView(
             }
             if (handleModifier != null) {
                 Box(
-                    Modifier.then(handleModifier).size(width = 36.dp, height = 36.dp).semantics { contentDescription = "Drag to move" },
+                    Modifier.then(handleModifier).size(width = 36.dp, height = 36.dp).semantics { contentDescription = Lang.str(R.string.drag_to_move) },
                     contentAlignment = Alignment.Center,
                 ) { Icon(UI.Drag, null, tint = C.muted, modifier = Modifier.size(20.dp)) }
             }
@@ -510,8 +513,8 @@ private fun SearchBar(query: String, onQuery: (String) -> Unit, onClose: () -> U
     Row(verticalAlignment = Alignment.CenterVertically, modifier = Modifier.fillMaxWidth()) {
         Icon(UI.Search, null, tint = C.icon, modifier = Modifier.size(20.dp))
         Spacer(Modifier.width(12.dp))
-        UField(query, onQuery, "Search notes", Modifier.weight(1f).focusRequester(fr), style = Ty.rowTitle.copy(fontWeight = null))
-        IconBtn(UI.Close, "Close search", onClose)
+        UField(query, onQuery, Lang.str(R.string.search_notes), Modifier.weight(1f).focusRequester(fr), style = Ty.rowTitle.copy(fontWeight = null))
+        IconBtn(UI.Close, Lang.str(R.string.close_search), onClose)
     }
     LaunchedEffect(Unit) { try { fr.requestFocus() } catch (_: Exception) {} }
 }
@@ -532,22 +535,22 @@ private fun SelectionBar(
 ) {
     var more by remember { mutableStateOf(false) }
     Row(verticalAlignment = Alignment.CenterVertically, modifier = Modifier.fillMaxWidth().offset(x = (-12).dp)) {
-        IconBtn(UI.Close, "Stop selecting", onClose, tint = C.fg)
+        IconBtn(UI.Close, Lang.str(R.string.stop_selecting), onClose, tint = C.fg)
         Text(
-            if (count == 0) "Select" else "$count",
+            if (count == 0) Lang.str(R.string.select) else "$count",
             style = Ty.screenTitle.copy(fontSize = Ty.rowTitle.fontSize), color = C.fg,
             maxLines = 1, overflow = TextOverflow.Ellipsis, modifier = Modifier.weight(1f),
         )
-        IconBtn(UI.SelectAll, if (allSelected) "Deselect all" else "Select all", onSelectAll, tint = if (allSelected) C.accent else C.icon)
+        IconBtn(UI.SelectAll, if (allSelected) Lang.str(R.string.deselect_all) else Lang.str(R.string.select_all), onSelectAll, tint = if (allSelected) C.accent else C.icon)
         val on = count > 0
-        IconBtn(UI.Tag, "Set label", onLabel, enabled = on)
-        IconBtn(UI.Archive, "Archive", onArchive, enabled = on)
-        IconBtn(UI.Trash, "Delete", onDelete, enabled = on, tint = C.danger)
+        IconBtn(UI.Tag, Lang.str(R.string.set_label), onLabel, enabled = on)
+        IconBtn(UI.Archive, Lang.str(R.string.archive), onArchive, enabled = on)
+        IconBtn(UI.Trash, Lang.str(R.string.delete), onDelete, enabled = on, tint = C.danger)
         Box {
-            IconBtn(UI.More, "More actions", { more = true }, enabled = on)
+            IconBtn(UI.More, Lang.str(R.string.more_actions), { more = true }, enabled = on)
             UMenu(more, { more = false }, DpOffset((-4).dp, 4.dp)) {
-                UMenuItem(if (allPinned) "Unpin from top" else "Pin to top", { more = false; onPinTop() }, UI.PinTop)
-                UMenuItem(if (allLocked) "Unlock" else "Lock", { more = false; onLock() }, if (allLocked) UI.Unlock else UI.Lock)
+                UMenuItem(if (allPinned) Lang.str(R.string.unpin_from_top) else Lang.str(R.string.pin_to_top), { more = false; onPinTop() }, UI.PinTop)
+                UMenuItem(if (allLocked) Lang.str(R.string.unlock) else Lang.str(R.string.lock), { more = false; onLock() }, if (allLocked) UI.Unlock else UI.Lock)
             }
         }
     }
@@ -561,18 +564,18 @@ private fun EmptyState(hasNotes: Boolean, filtered: Boolean, hasLabels: Boolean,
         horizontalAlignment = Alignment.CenterHorizontally,
     ) {
         Text(
-            if (filtered && hasNotes) "Nothing matches." else "Nothing to remember yet.",
+            if (filtered && hasNotes) Lang.str(R.string.nothing_matches) else Lang.str(R.string.nothing_to_remember_yet),
             style = Ty.monoValue, color = C.muted,
         )
         Spacer(Modifier.height(8.dp))
         Text(
-            if (filtered && hasNotes) "Try another word or remove a filter." else "Tap + to write a note. Long-press it for a checklist or to talk.",
+            if (filtered && hasNotes) Lang.str(R.string.try_another_word_or_remove_a_filter) else Lang.str(R.string.tap_to_write_a_note_long_press_it_for_a),
             style = Ty.rowSub, color = C.faint,
             textAlign = TextAlign.Center,
         )
         if (!hasLabels && !filtered) {
             Spacer(Modifier.height(18.dp))
-            TextButtonU("Create labels", onLabels)
+            TextButtonU(Lang.str(R.string.create_labels), onLabels)
         }
     }
 }

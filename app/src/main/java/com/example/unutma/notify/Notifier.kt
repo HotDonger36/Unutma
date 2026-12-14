@@ -66,8 +66,8 @@ object Notifier {
         if (Build.VERSION.SDK_INT >= 26) {
             val m = nm(ctx)
             if (m.getNotificationChannel(id) == null) {
-                val ch = NotificationChannel(id, "Reminders", NotificationManager.IMPORTANCE_HIGH).apply {
-                    description = "Reminders you set on notes"
+                val ch = NotificationChannel(id, Lang.str(R.string.reminders), NotificationManager.IMPORTANCE_HIGH).apply {
+                    description = Lang.str(R.string.reminders_you_set_on_notes)
                     if (!s.sound) setSound(null, null)
                     else {
                         // The sound you picked in Settings (or the phone's default), optionally played as an alarm
@@ -99,8 +99,8 @@ object Notifier {
         val top = Prefs.get(ctx).current.pinExpanded
         val id = if (top) CH_PIN_TOP else CH_PIN
         if (Build.VERSION.SDK_INT >= 26 && nm(ctx).getNotificationChannel(id) == null) {
-            val ch = if (top) NotificationChannel(id, "Pinned notes (shown opened)", NotificationManager.IMPORTANCE_DEFAULT)
-            else NotificationChannel(id, "Notes pinned to the notification bar", NotificationManager.IMPORTANCE_LOW)
+            val ch = if (top) NotificationChannel(id, Lang.str(R.string.pinned_notes_shown_opened), NotificationManager.IMPORTANCE_DEFAULT)
+            else NotificationChannel(id, Lang.str(R.string.notes_pinned_to_the_notification_bar), NotificationManager.IMPORTANCE_LOW)
             ch.setSound(null, null)
             ch.enableVibration(false)
             ch.setShowBadge(false)
@@ -140,22 +140,22 @@ object Notifier {
         val blocks = parseBlocks(note)
         val title = noteDisplayTitle(note, blocks)
         val text = when {
-            note.isLocked -> "Locked note"
-            note.nagMinutes > 0 -> "Reminding you every ${note.nagMinutes} min until you tap Done"
-            else -> blocks.previewLine().ifBlank { "Reminder" }
+            note.isLocked -> Lang.str(R.string.locked_note)
+            note.nagMinutes > 0 -> Lang.str(R.string.nagging_every, note.nagMinutes)
+            else -> blocks.previewLine().ifBlank { Lang.str(R.string.reminder) }
         }
         val b = NotificationCompat.Builder(ctx, reminderChannel(ctx))
             .setSmallIcon(R.drawable.ic_stat_logo)
-            .setContentTitle(Lang.tr(title))
-            .setContentText(Lang.tr(text))
+            .setContentTitle(title)
+            .setContentText(text)
             .setStyle(NotificationCompat.BigTextStyle().bigText(if (note.isLocked) text else blocks.plainText().ifBlank { text }))
             .setColor(labelColorInt(ctx, labelKey))
             .setCategory(NotificationCompat.CATEGORY_REMINDER)
             .setPriority(NotificationCompat.PRIORITY_HIGH)
             .setAutoCancel(true)
             .setContentIntent(openNoteIntent(ctx, note.id, RequestCodes.OPEN_FROM_REMINDER))
-            .addAction(0, Lang.tr("Done"), broadcast(ctx, AlarmReceiver::class.java, AlarmReceiver.ACTION_DONE, note.id, RequestCodes.REMINDER_DONE))
-            .addAction(0, Lang.tr("Snooze 10 min"), broadcast(ctx, AlarmReceiver::class.java, AlarmReceiver.ACTION_SNOOZE, note.id, RequestCodes.REMINDER_SNOOZE))
+            .addAction(0, Lang.str(R.string.done), broadcast(ctx, AlarmReceiver::class.java, AlarmReceiver.ACTION_DONE, note.id, RequestCodes.REMINDER_DONE))
+            .addAction(0, Lang.str(R.string.snooze_10_min), broadcast(ctx, AlarmReceiver::class.java, AlarmReceiver.ACTION_SNOOZE, note.id, RequestCodes.REMINDER_SNOOZE))
         if (Build.VERSION.SDK_INT < 26) {
             val s = Prefs.get(ctx).current
             var defaults = 0
@@ -235,9 +235,9 @@ object Notifier {
         var summary: String
 
         if (note.isLocked) {
-            summary = "Locked note"
+            summary = Lang.str(R.string.locked_note)
             small.setViewVisibility(R.id.pin_line, View.VISIBLE); small.text(R.id.pin_line, summary)
-            big.setViewVisibility(R.id.pin_body, View.VISIBLE); big.text(R.id.pin_body, "Locked note. Open Unutma to see it.")
+            big.setViewVisibility(R.id.pin_body, View.VISIBLE); big.text(R.id.pin_body, Lang.str(R.string.locked_note_open_unutma_to_see_it))
         } else if (checks.isNotEmpty()) {
             val done = checks.count { it.checked }
             for (v in listOf(small, big)) {
@@ -273,7 +273,7 @@ object Notifier {
             }
             if (checks.size > PIN_ROWS) {
                 big.setViewVisibility(R.id.pin_more, View.VISIBLE)
-                big.text(R.id.pin_more, "+${checks.size - PIN_ROWS} more · tap to open")
+                big.text(R.id.pin_more, Lang.str(R.string.more_tap_to_open, checks.size - PIN_ROWS))
             }
         } else {
             summary = text.lineSequence().firstOrNull().orEmpty().ifEmpty { blocks.previewLine() }
@@ -284,8 +284,8 @@ object Notifier {
         val top = Prefs.get(ctx).current.pinExpanded
         val b = NotificationCompat.Builder(ctx, pinChannel(ctx))
             .setSmallIcon(R.drawable.ic_stat_logo)
-            .setContentTitle(Lang.tr(title))
-            .setContentText(Lang.tr(summary))  // used where custom views aren't shown (watches, some lock screens)
+            .setContentTitle(title)
+            .setContentText(summary)  // used where custom views aren't shown (watches, some lock screens)
             .setStyle(NotificationCompat.DecoratedCustomViewStyle())
             .setCustomContentView(small)
             .setCustomBigContentView(big)
@@ -298,7 +298,7 @@ object Notifier {
             .setContentIntent(openNoteIntent(ctx, note.id, RequestCodes.OPEN_FROM_PIN))
             // Android 14+ lets people swipe even ongoing notifications away; we put it straight back.
             .setDeleteIntent(broadcast(ctx, PinReceiver::class.java, PinReceiver.ACTION_DISMISSED, note.id, RequestCodes.PIN_DISMISSED))
-            .addAction(0, Lang.tr("Unpin"), broadcast(ctx, PinReceiver::class.java, PinReceiver.ACTION_UNPIN, note.id, RequestCodes.PIN_UNPIN))
+            .addAction(0, Lang.str(R.string.unpin), broadcast(ctx, PinReceiver::class.java, PinReceiver.ACTION_UNPIN, note.id, RequestCodes.PIN_UNPIN))
         post(ctx, TAG_PIN, note.id, b)
     }
 

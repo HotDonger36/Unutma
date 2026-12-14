@@ -16,6 +16,7 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.BasicTextField
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.material3.Icon
+import androidx.compose.material3.Text
 import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -52,6 +53,7 @@ import androidx.compose.ui.text.style.TextDecoration
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.text.withStyle
 import androidx.compose.ui.unit.dp
+import com.example.unutma.R
 import com.example.unutma.data.AudioBlock
 import com.example.unutma.data.CheckBlock
 import com.example.unutma.data.ImageBlock
@@ -92,30 +94,30 @@ internal fun MetaLine(
         )
     }
     n.reminderAt?.let { at ->
-        parts += { Seg(buildAnnotatedString { withStyle(SpanStyle(color = tint)) { append(Fmt.dateTime(at)) } }, "Reminder ${Fmt.dateTime(at)}, tap to change", onReminder) }
-        if (n.nagMinutes > 0) parts += { Seg(buildAnnotatedString { append(Lang.tr("every ${n.nagMinutes} min")) }, "Repeats every ${n.nagMinutes} minutes, tap to change", onNag) }
+        parts += { Seg(buildAnnotatedString { withStyle(SpanStyle(color = tint)) { append(Fmt.dateTime(at)) } }, Lang.str(R.string.desc_reminder, Fmt.dateTime(at)), onReminder) }
+        if (n.nagMinutes > 0) parts += { Seg(buildAnnotatedString { append(Lang.str(R.string.every_n_min, n.nagMinutes)) }, Lang.str(R.string.desc_nag, n.nagMinutes), onNag) }
     }
     n.countdownAt?.let { at ->
         parts += {
             Seg(buildAnnotatedString {
                 append(Fmt.dateTime(at)); append(" · ")
-                withStyle(SpanStyle(color = if (Fmt.isSoon(at)) tint else C.muted)) { append(Lang.tr(Fmt.countdown(at, long = true))) }
-            }, "Countdown to ${Fmt.dateTime(at)}, tap to change", onCountdown)
+                withStyle(SpanStyle(color = if (Fmt.isSoon(at)) tint else C.muted)) { append(Fmt.countdown(at, long = true)) }
+            }, Lang.str(R.string.desc_countdown, Fmt.dateTime(at)), onCountdown)
         }
     }
     n.expiresAt?.let { at ->
-        parts += { Seg(buildAnnotatedString { withStyle(SpanStyle(color = if (Fmt.isSoon(at, 3)) tint else C.muted)) { append(Lang.tr("expires ") + Fmt.dayMonth(at)) } }, "Expires ${Fmt.dayMonth(at)}, tap to change", onExpiry) }
+        parts += { Seg(buildAnnotatedString { withStyle(SpanStyle(color = if (Fmt.isSoon(at, 3)) tint else C.muted)) { append(Lang.str(R.string.expires_prefix_2) + Fmt.dayMonth(at)) } }, Lang.str(R.string.desc_expires, Fmt.dayMonth(at)), onExpiry) }
     }
     // When the note was last changed (saved notes only; reminders and other system changes don't count).
     if (n.id != 0 && n.updatedAt > 0) parts += {
-        Seg(buildAnnotatedString { append(Lang.tr("edited ") + Fmt.dateTime(n.updatedAt)) }, "Last edited ${Fmt.dateTime(n.updatedAt)}", null)
+        Seg(buildAnnotatedString { append(Lang.str(R.string.edited_prefix) + Fmt.dateTime(n.updatedAt)) }, Lang.str(R.string.desc_last_edited, Fmt.dateTime(n.updatedAt)), null)
     }
     val plain = buildList {
-        if (Routines.isRoutine(n)) add(Lang.tr("repeats: ") + Lang.tr(Routines.describe(n.resetMode)).lowercase())
-        if (n.isLocked) add("locked")
-        add(if (s.saveStatus == "saved") (if (n.id == 0) "new" else "saved") else "…")
+        if (Routines.isRoutine(n)) add(Lang.str(R.string.repeats_prefix) + Routines.describe(n.resetMode).lowercase())
+        if (n.isLocked) add(Lang.str(R.string.status_locked))
+        add(if (s.saveStatus == "saved") Lang.str(if (n.id == 0) R.string.status_new else R.string.status_saved) else "…")
     }
-    plain.forEach { t -> parts += { Seg(buildAnnotatedString { append(Lang.tr(t)) }, null, null) } }
+    plain.forEach { t -> parts += { Seg(buildAnnotatedString { append(t) }, null, null) } }
 
     FlowRow(verticalArrangement = Arrangement.Center, itemVerticalAlignment = Alignment.CenterVertically) {
         parts.forEachIndexed { i, part ->
@@ -218,7 +220,7 @@ internal fun CheckRow(
     ) {
         // Drag handle
         Box(
-            Modifier.offset(y = lineMid - 13.dp).size(width = 18.dp, height = 26.dp).then(dragModifier).semantics { contentDescription = "Drag to reorder" },
+            Modifier.offset(y = lineMid - 13.dp).size(width = 18.dp, height = 26.dp).then(dragModifier).semantics { contentDescription = Lang.str(R.string.drag_to_reorder) },
             contentAlignment = Alignment.CenterStart,
         ) { Icon(UI.Drag, null, tint = C.faint, modifier = Modifier.size(width = 10.dp, height = 16.dp)) }
         // Checkbox (long-press for sub-item, quantity…)
@@ -227,7 +229,7 @@ internal fun CheckRow(
                 Modifier
                     .size(26.dp)
                     .combinedClickable(role = Role.Checkbox, onClick = { s.toggle(b.id) }, onLongClick = { menu = true })
-                    .semantics { contentDescription = if (b.checked) "Done" else "Not done" },
+                    .semantics { contentDescription = if (b.checked) Lang.str(R.string.done) else Lang.str(R.string.not_done) },
                 contentAlignment = Alignment.TopStart,
             ) {
                 Box(
@@ -239,12 +241,12 @@ internal fun CheckRow(
                 )
             }
             UMenu(menu, { menu = false }) {
-                if (b.indent == 0) UMenuItem("Make sub-item", { menu = false; s.setIndent(b.id, 1) }, UI.Indent)
-                else UMenuItem("Make main item", { menu = false; s.setIndent(b.id, 0) }, UI.Outdent)
-                if (b.qty == null) UMenuItem("Add quantity", { menu = false; s.setQty(b.id, 1) }, UI.PlusBold)
-                else UMenuItem("Remove quantity", { menu = false; s.setQty(b.id, null) }, UI.Minus)
-                UMenuItem("Turn into text", { menu = false; s.toText(b.id) }, UI.Text)
-                UMenuItem("Delete item", { menu = false; s.remove(b.id) }, UI.Trash, iconTint = C.danger, color = C.danger)
+                if (b.indent == 0) UMenuItem(Lang.str(R.string.make_sub_item), { menu = false; s.setIndent(b.id, 1) }, UI.Indent)
+                else UMenuItem(Lang.str(R.string.make_main_item), { menu = false; s.setIndent(b.id, 0) }, UI.Outdent)
+                if (b.qty == null) UMenuItem(Lang.str(R.string.add_quantity), { menu = false; s.setQty(b.id, 1) }, UI.PlusBold)
+                else UMenuItem(Lang.str(R.string.remove_quantity), { menu = false; s.setQty(b.id, null) }, UI.Minus)
+                UMenuItem(Lang.str(R.string.turn_into_text), { menu = false; s.toText(b.id) }, UI.Text)
+                UMenuItem(Lang.str(R.string.delete_item), { menu = false; s.remove(b.id) }, UI.Trash, iconTint = C.danger, color = C.danger)
             }
         }
         BasicTextField(
@@ -280,10 +282,10 @@ internal fun CheckRow(
         val q = b.qty
         if (q != null) {
             Row(verticalAlignment = Alignment.CenterVertically, modifier = Modifier.offset(x = 18.dp)) {
-                StepButton(UI.Minus, "Less") { s.setQty(b.id, (q - 1).coerceAtLeast(0)) }
+                StepButton(UI.Minus, Lang.str(R.string.less)) { s.setQty(b.id, (q - 1).coerceAtLeast(0)) }
                 Text(q.toString(), style = Ty.monoValue, color = if (b.checked) C.done else C.fg, modifier = Modifier.widthIn(min = 22.dp),
                     textAlign = TextAlign.Center)
-                StepButton(UI.PlusBold, "More") { s.setQty(b.id, q + 1) }
+                StepButton(UI.PlusBold, Lang.str(R.string.more)) { s.setQty(b.id, q + 1) }
             }
         }
     }
@@ -321,12 +323,12 @@ internal fun ImageRow(b: ImageBlock, dragModifier: Modifier, onResize: (Float) -
                 .border(1.dp, C.menuBorder)
                 .then(dragModifier) // hold and drag to move the picture
                 .clickable { menu = true }
-                .semantics { contentDescription = "Picture. Tap for options; hold and drag to move it up, down, or left and right" },
+                .semantics { contentDescription = Lang.str(R.string.picture_tap_for_options_hold_and_drag_to) },
         ) {
             val img = bmp
             if (img != null) Image(img, null, Modifier.fillMaxWidth().aspectRatio(img.width.toFloat() / img.height.coerceAtLeast(1)), contentScale = ContentScale.Fit)
             else Box(Modifier.fillMaxWidth().height(150.dp), contentAlignment = Alignment.Center) {
-                Text(if (failed) "picture missing" else "loading picture…", style = Ty.mono, color = C.muted)
+                Text(if (failed) Lang.str(R.string.picture_missing) else Lang.str(R.string.loading_picture), style = Ty.mono, color = C.muted)
             }
         }
         // The resize handle sits on the picture's bottom-right corner.
@@ -344,23 +346,23 @@ internal fun ImageRow(b: ImageBlock, dragModifier: Modifier, onResize: (Float) -
                         width = (width + amount.x / full).coerceIn(0.3f, 1f)
                     }
                 }
-                .semantics { contentDescription = "Resize picture, ${(width * 100).toInt()} percent wide" },
+                .semantics { contentDescription = Lang.str(R.string.resize_picture, (width * 100).toInt()) },
             contentAlignment = Alignment.Center,
         ) {
             Box(Modifier.size(14.dp).clip(CircleShape).background(C.bg).border(1.5.dp, C.fg, CircleShape))
         }
         UMenu(menu, { menu = false }) {
-            UMenuItem("Extract text", { menu = false; onExtract() }, UI.TextScan)
+            UMenuItem(Lang.str(R.string.extract_text), { menu = false; onExtract() }, UI.TextScan)
             // The same sizes from a menu, for anyone who'd rather not drag.
-            UMenuItem("Full width", { menu = false; width = 1f; onResize(1f) }, UI.Image)
-            UMenuItem("Half width", { menu = false; width = 0.5f; onResize(0.5f) }, UI.Image)
+            UMenuItem(Lang.str(R.string.full_width), { menu = false; width = 1f; onResize(1f) }, UI.Image)
+            UMenuItem(Lang.str(R.string.half_width), { menu = false; width = 0.5f; onResize(0.5f) }, UI.Image)
             if (width < 1f) {
                 UMenuDivider()
-                listOf(ImageBlock.LEFT to "Left", ImageBlock.CENTER to "Centre", ImageBlock.RIGHT to "Right").forEach { (a, name) ->
+                listOf(ImageBlock.LEFT to Lang.str(R.string.left), ImageBlock.CENTER to Lang.str(R.string.centre), ImageBlock.RIGHT to Lang.str(R.string.right)).forEach { (a, name) ->
                     UMenuItem(name, { menu = false; onAlign(a) }, null, trailing = if (b.align == a) "✓" else null)
                 }
             }
-            UMenuItem("Remove picture", { menu = false; onRemove() }, UI.Trash, iconTint = C.danger, color = C.danger)
+            UMenuItem(Lang.str(R.string.remove_picture), { menu = false; onRemove() }, UI.Trash, iconTint = C.danger, color = C.danger)
         }
     }
 }
@@ -379,13 +381,13 @@ internal fun AudioRow(b: AudioBlock, tint: Color, onRemove: () -> Unit) {
         Modifier.fillMaxWidth().height(56.dp).clip(RoundedCornerShape(12.dp)).border(1.dp, C.menuBorder, RoundedCornerShape(12.dp)).padding(horizontal = 6.dp),
         verticalAlignment = Alignment.CenterVertically,
     ) {
-        IconBtn(if (playing) UI.Pause else UI.Play, if (playing) "Pause" else "Play voice note", {
+        IconBtn(if (playing) UI.Pause else UI.Play, if (playing) Lang.str(R.string.pause) else Lang.str(R.string.play_voice_note), {
             if (playing) { VoicePlayer.stop(); playing = false }
             else { VoicePlayer.play(b.path) { playing = false }; playing = true }
         }, tint = tint, iconSize = 18.dp)
         Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(6.dp)) {
             Row {
-                Text("Voice note", style = Ty.rowSub, color = C.fg, modifier = Modifier.weight(1f))
+                Text(Lang.str(R.string.voice_note), style = Ty.rowSub, color = C.fg, modifier = Modifier.weight(1f))
                 val secs = ((if (playing) pos.toLong() else b.durationMs) / 1000).toInt()
                 Text("%d:%02d".format(secs / 60, secs % 60), style = Ty.mono, color = C.muted)
             }
@@ -394,9 +396,9 @@ internal fun AudioRow(b: AudioBlock, tint: Color, onRemove: () -> Unit) {
             }
         }
         Box {
-            IconBtn(UI.More, "Voice note options", { menu = true }, iconSize = 16.dp)
+            IconBtn(UI.More, Lang.str(R.string.voice_note_options), { menu = true }, iconSize = 16.dp)
             UMenu(menu, { menu = false }) {
-                UMenuItem("Remove voice note", { menu = false; VoicePlayer.stop(); onRemove() }, UI.Trash, iconTint = C.danger, color = C.danger)
+                UMenuItem(Lang.str(R.string.remove_voice_note), { menu = false; VoicePlayer.stop(); onRemove() }, UI.Trash, iconTint = C.danger, color = C.danger)
             }
         }
     }
@@ -442,6 +444,6 @@ internal fun SuggestionChip(
     ) {
         Icon(icon, null, tint = tint, modifier = Modifier.size(14.dp))
         Text(text, style = Ty.rowSub, color = C.muted, maxLines = 1, overflow = TextOverflow.Ellipsis, modifier = Modifier.weight(1f, fill = false))
-        if (onDismiss != null) IconBtn(UI.Close, "Dismiss", onDismiss, iconSize = 14.dp, modifier = Modifier.size(36.dp))
+        if (onDismiss != null) IconBtn(UI.Close, Lang.str(R.string.dismiss), onDismiss, iconSize = 14.dp, modifier = Modifier.size(36.dp))
     }
 }

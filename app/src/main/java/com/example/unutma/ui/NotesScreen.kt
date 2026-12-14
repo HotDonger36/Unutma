@@ -245,12 +245,15 @@ fun NotesScreen(
                     onLabels = onLabels,
                 )
             } else {
+                // Colours are read here, in the composable, because the list builder below is not one.
+                val muted = C.muted
+                val sectionColors = sections.map { s -> s.label?.let { labelColor(it.color) } ?: muted }
                 LazyColumn(
                     Modifier.fillMaxSize(),
                     contentPadding = PaddingValues(start = 24.dp, end = 24.dp, top = 22.dp, bottom = 120.dp),
                 ) {
                     sections.forEachIndexed { si, s ->
-                        val color = s.label?.let { labelColor(it.color) } ?: C.muted
+                        val color = sectionColors[si]
                         // Only folds in the All view; a label's own tab always shows its notes.
                         val folded = tab == null && q.isEmpty() && s.key in collapsed
                         item(key = "h_" + s.key) {

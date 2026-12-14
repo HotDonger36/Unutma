@@ -63,6 +63,16 @@ android {
         compose = true
         resValues = true // the app name is set per build type (see buildTypes)
     }
+    testOptions {
+        // Unit tests run off the phone: Android calls like Log.w do nothing there instead of failing.
+        unitTests.isReturnDefaultValues = true
+    }
+}
+
+ksp {
+    // Room writes the database layout here (app/schemas), so each version is kept in git and
+    // migrations can be checked against it.
+    arg("room.schemaLocation", "$projectDir/schemas")
 }
 
 dependencies {
@@ -85,6 +95,7 @@ dependencies {
     implementation("com.google.mlkit:text-recognition:16.0.1")
 
     testImplementation(libs.junit)
+    testImplementation(libs.json)
     androidTestImplementation(libs.androidx.junit)
     androidTestImplementation(libs.androidx.espresso.core)
     androidTestImplementation(platform(libs.androidx.compose.bom))

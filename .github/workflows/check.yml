@@ -26,6 +26,17 @@ jobs:
           chmod +x gradlew
           ./gradlew assembleDebug testDebugUnitTest --no-daemon --stacktrace
 
+      - name: The database layout is saved in git
+        run: |
+          # Room writes app/schemas/…/<version>.json on every build. A new or changed one means the
+          # database changed: it has to be committed (with a Migration).
+          if [ -n "$(git status --porcelain app/schemas)" ]; then
+            echo "::error::The database layout in app/schemas changed. Commit it:"
+            git status --porcelain app/schemas
+            for f in $(git ls-files --others --modified app/schemas); do echo "----- $f"; cat "$f"; done
+            exit 1
+          fi
+
       - name: Android lint
         run: ./gradlew lintDebug --no-daemon
 

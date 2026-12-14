@@ -80,8 +80,8 @@ object Routines {
     /** Is the routine due on [day]? (Plain checklists count as every day.) */
     fun isScheduled(mode: String, day: Long): Boolean = when {
         mode.startsWith("DAYS:") -> weekday(day) in weekdays(mode)
-        mode.startsWith("EVERY:") -> every(mode)!!.let { (n, from) -> day >= from && ((day - from) % n + n) % n == 0L }
-        mode.startsWith("MONTHLY:") -> monthlyFrom(mode)!!.let { from -> day >= from && monthlyOn(dayOfMonth(from), day) }
+        mode.startsWith("EVERY:") -> every(mode)?.let { (n, from) -> day >= from && ((day - from) % n + n) % n == 0L } ?: false
+        mode.startsWith("MONTHLY:") -> monthlyFrom(mode)?.let { from -> day >= from && monthlyOn(dayOfMonth(from), day) } ?: false
         else -> true
     }
 
@@ -119,7 +119,7 @@ object Routines {
         return when {
             mode == RESET_WEEKLY -> startOf(mondayOf(today))
             mode.startsWith("EVERY:") -> {
-                val (n, from) = every(mode)!!
+                val (n, from) = every(mode) ?: return startOf(today)
                 startOf(today - ((today - from) % n + n) % n)
             }
             mode.startsWith("MONTHLY:") -> {
@@ -135,7 +135,7 @@ object Routines {
         val today = dayOf(now)
         return when {
             mode == RESET_WEEKLY -> startOf(mondayOf(today) + 7)
-            mode.startsWith("EVERY:") -> startOf(dayOf(periodStart(mode, now)) + every(mode)!!.first)
+            mode.startsWith("EVERY:") -> startOf(dayOf(periodStart(mode, now)) + (every(mode)?.first ?: 1))
             mode.startsWith("MONTHLY:") -> {
                 val dom = dayOfMonth(monthlyFrom(mode) ?: 0L)
                 startOf((1..32).map { today + it }.first { monthlyOn(dom, it) })

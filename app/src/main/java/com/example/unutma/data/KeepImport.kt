@@ -1,16 +1,17 @@
 package com.example.unutma.data
 
 import android.content.Context
-import android.media.MediaMetadataRetriever
 import android.net.Uri
 import com.example.unutma.Label
 import com.example.unutma.NOTE_TYPE_LIST
 import com.example.unutma.NOTE_TYPE_TEXT
 import com.example.unutma.Note
+import com.example.unutma.media.AppFiles
 import com.example.unutma.ui.theme.LABEL_COLOURS
+import com.example.unutma.util.logWarn
+import com.example.unutma.widget.Widgets
 import org.json.JSONObject
 import java.io.File
-import java.util.UUID
 import java.util.zip.ZipInputStream
 
 /**
@@ -60,7 +61,7 @@ object KeepImport {
         var added = 0; var lists = 0; var already = 0; var trashed = 0; var labelsAdded = 0; var bad = 0
 
         for (raw in notesJson) {
-            val o = try { JSONObject(raw) } catch (_: Exception) { bad++; continue }
+            val o = try { JSONObject(raw) } catch (e: Exception) { logWarn("A Keep note couldn't be read", e); bad++; continue }
             // Other JSON files in the zip (not notes) have none of these.
             if (!o.has("textContent") && !o.has("listContent") && !o.has("title")) continue
             if (o.optBoolean("isTrashed")) { trashed++; continue }
@@ -84,10 +85,10 @@ object KeepImport {
                 if (!src.exists()) continue
                 val mime = a.optString("mimetype")
                 if (mime.startsWith("audio")) {
-                    val dest = copy(ctx, src, "audio")
-                    blocks += AudioBlock(path = dest.absolutePath, durationMs = duration(dest))
+                    val dest = AppFiles.copyIn(ctx, src, AppFiles.AUDIO)
+                    blocks += AudioBlock(path = dest.absolutePath, durationMs = AppFiles.audioDuration(dest))
                 } else if (mime.startsWith("image")) {
-                    blocks += ImageBlock(path = copy(ctx, src, "images").absolutePath)
+                    blocks += ImageBlock(path = AppFiles.copyIn(ctx, src, AppFiles.IMAGES).absolutePath)
                 }
             }
             if (blocks.isEmpty() && title.isEmpty()) continue
@@ -100,13 +101,13 @@ object KeepImport {
                 labels.firstOrNull { it.name.equals(name, ignoreCase = true) }?.id ?: run {
                     val used = labels.map { it.color }.toSet()
                     val c = colour.ifEmpty { LABEL_COLOURS.map { it.key }.firstOrNull { it !in used } ?: "PURPLE" }
-                    val pos = (labels.maxOfOrNull { it.position } ?: -1) + 1
-                    val id = Repo.labels(ctx).insert(Label(name = name, color = c, position = pos)).toInt()
-                    labels += Label(id, name, c, pos); labelsAdded++
+                    val id = Repo.addLabel(ctx, name, c)
+                    labels += Label(id = id, name = name, color = c); labelsAdded++
                     id
                 }
             }
-            val n = Note(
+            // Added once, with Keep's created and edited dates.
+            Repo.importNote(ctx, Note(
                 title = title,
                 type = if (isList) NOTE_TYPE_LIST else NOTE_TYPE_TEXT,
                 description = serializeBlocks(blocks.ifEmpty { listOf(TextBlock()) }),
@@ -114,32 +115,17 @@ object KeepImport {
                 isPinned = o.optBoolean("isPinned"),
                 isArchived = o.optBoolean("isArchived"),
                 labelId = labelId,
-            )
-            val saved = Repo.save(ctx, n)
-            if (created > 0) Repo.save(ctx, saved.copy(createdAt = created, updatedAt = if (edited > 0) edited else created), touch = false)
+                createdAt = created,
+                updatedAt = if (edited > 0) edited else created,
+            ))
             have += title to created
             added++
             if (isList) lists++
         }
         tmp.deleteRecursively()
-        com.example.unutma.widget.Widgets.refreshAll(ctx)
+        Widgets.refreshAll(ctx)
         return Result(added, lists, already, trashed, labelsAdded, bad)
     }
-
-    private fun copy(ctx: Context, src: File, dir: String): File {
-        val ext = src.extension.ifBlank { if (dir == "audio") "m4a" else "jpg" }
-        val dest = File(File(ctx.filesDir, dir).apply { mkdirs() }, UUID.randomUUID().toString() + "." + ext)
-        src.copyTo(dest, overwrite = true)
-        return dest
-    }
-
-    private fun duration(f: File): Long = try {
-        MediaMetadataRetriever().run {
-            setDataSource(f.absolutePath)
-            val d = extractMetadata(MediaMetadataRetriever.METADATA_KEY_DURATION)?.toLongOrNull() ?: 0L
-            release(); d
-        }
-    } catch (_: Exception) { 0L }
 
     /** "Imported 84 notes (12 checklists). 3 already here, 5 in Keep's trash skipped." */
     fun summary(r: Result): String = if (com.example.unutma.util.Lang.isPt) buildString {

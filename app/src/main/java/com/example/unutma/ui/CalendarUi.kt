@@ -351,6 +351,8 @@ private fun SwipeToDelete(onDelete: () -> Unit, content: @Composable () -> Unit)
 /** Extra reminders on top of the one every event gets when it starts. -1 = choose your own. */
 private val EXTRA_REMINDERS = listOf<Pair<Int?, String>>(null to "None", 10 to "10 min before", 60 to "1 hour before", 1440 to "1 day before", -1 to "Custom…")
 private val REPEATS = listOf("NONE" to "Never", "DAILY" to "Every day", "WEEKLY" to "Every week", "MONTHLY" to "Every month", "YEARLY" to "Every year")
+/** Shown for a repeat made in Google Calendar that the sheet can't show; it's kept as it is unless you pick another. */
+private val CUSTOM_REPEAT = Cal.REPEAT_CUSTOM to "Custom (set in Google Calendar)"
 
 private fun reminderText(m: Int?): String = when {
     m == null -> "At the start"
@@ -375,6 +377,9 @@ fun EventSheet(notes: List<Note>, day: Long, editing: CalEvent?, onDismiss: () -
     var calId by remember { mutableStateOf(editing?.calendarId) }
     var reminder by remember { mutableStateOf<Int?>(null) }
     var repeat by remember { mutableStateOf("NONE") }
+    // What the event had when the sheet opened: only what you change is written back.
+    var loadedReminder by remember { mutableStateOf<Int?>(null) }
+    var loadedRepeat by remember { mutableStateOf("NONE") }
     var noteId by remember { mutableStateOf(editing?.let { Cal.linkedNote(ctx, it.eventId) }) }
     var picker by remember { mutableStateOf("") } // which sub-dialog is open
     // Editing: fill in the repeat and extra reminder from the calendar.
@@ -382,7 +387,9 @@ fun EventSheet(notes: List<Note>, day: Long, editing: CalEvent?, onDismiss: () -
         val e = editing ?: return@LaunchedEffect
         val d = withContext(Dispatchers.IO) { Cal.details(ctx, e.eventId) } ?: return@LaunchedEffect
         repeat = d.repeat; reminder = d.extraReminder
+        loadedRepeat = d.repeat; loadedReminder = d.extraReminder
     }
+    val repeatOptions = if (loadedRepeat == Cal.REPEAT_CUSTOM) REPEATS + CUSTOM_REPEAT else REPEATS
     val cal = calendars.firstOrNull { it.id == calId } ?: calendars.firstOrNull()
 
     ModalBottomSheet(
@@ -399,7 +406,12 @@ fun EventSheet(notes: List<Note>, day: Long, editing: CalEvent?, onDismiss: () -
                     val name = title.trim().ifEmpty { "New event" }
                     Repo.scope.launch {
                         val id = if (editing == null) Cal.insert(ctx, c.id, name, start, end, allDay, reminder, repeat)
-                        else editing.eventId.takeIf { Cal.update(ctx, it, editing.begin, c.id, name, start, end, allDay, reminder, repeat) }
+                        else editing.eventId.takeIf {
+                            Cal.update(
+                                ctx, it, editing.begin, c.id, name, start, end, allDay, reminder, repeat,
+                                repeatChanged = repeat != loadedRepeat, remindersChanged = reminder != loadedReminder,
+                            )
+                        }
                         if (id != null) Cal.setLinkedNote(ctx, id, noteId)
                         withContext(Dispatchers.Main) {
                             if (id == null) android.widget.Toast.makeText(ctx, com.example.unutma.util.Lang.tr("Couldn't save the event."), android.widget.Toast.LENGTH_LONG).show()
@@ -420,7 +432,7 @@ fun EventSheet(notes: List<Note>, day: Long, editing: CalEvent?, onDismiss: () -
             SheetValueRow("Ends", if (allDay) Fmt.date(end) else Fmt.dateTime(end)) { picker = "end" }
             SheetValueRow("Google calendar", cal?.name ?: "No calendar you can add to") { if (calendars.size > 1) picker = "cal" }
             SheetValueRow("Reminder", reminderText(reminder)) { picker = "reminder" }
-            SheetValueRow("Repeat", REPEATS.first { it.first == repeat }.second) { picker = "repeat" }
+            SheetValueRow("Repeat", repeatOptions.firstOrNull { it.first == repeat }?.second ?: CUSTOM_REPEAT.second) { picker = "repeat" }
             SheetValueRow("Linked note", noteId?.let { id -> notes.firstOrNull { it.id == id }?.let { noteDisplayTitle(it) } } ?: "None") { picker = "note" }
             // Editing: delete the event from the bottom of the sheet (it asks first).
             if (editing != null && onDelete != null) {
@@ -449,7 +461,7 @@ fun EventSheet(notes: List<Note>, day: Long, editing: CalEvent?, onDismiss: () -
         "reminder" -> OptionDialog("Also remind me", EXTRA_REMINDERS, if (reminder != null && EXTRA_REMINDERS.none { it.first == reminder }) -1 else reminder,
             { m -> if (m == -1) picker = "custom" else { reminder = m; picker = "" } }, { if (picker == "reminder") picker = "" })
         "custom" -> CustomReminderDialog(reminder, { reminder = it }, { picker = "" })
-        "repeat" -> OptionDialog("Repeat", REPEATS, repeat, { repeat = it }, { picker = "" })
+        "repeat" -> OptionDialog("Repeat", repeatOptions, repeat, { repeat = it }, { picker = "" })
         "note" -> OptionDialog("Linked note", listOf<Pair<Int?, String>>(null to "None") + notes.sortedByDescending { it.updatedAt }.take(40).map { it.id to noteDisplayTitle(it) },
             noteId, { noteId = it }, { picker = "" })
     }

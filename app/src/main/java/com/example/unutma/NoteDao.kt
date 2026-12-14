@@ -12,9 +12,6 @@ interface NoteDao {
     fun observeArchived(): Flow<List<Note>>
 
     @Query("SELECT * FROM notes WHERE id = :id")
-    fun observe(id: Int): Flow<Note?>
-
-    @Query("SELECT * FROM notes WHERE id = :id")
     suspend fun get(id: Int): Note?
 
     @Query("SELECT * FROM notes WHERE isArchived = 0")
@@ -31,9 +28,6 @@ interface NoteDao {
 
     @Query("DELETE FROM notes WHERE id IN (:ids)")
     suspend fun deleteByIds(ids: List<Int>)
-
-    @Query("UPDATE notes SET labelId = NULL WHERE labelId = :labelId")
-    suspend fun clearLabel(labelId: Int)
 }
 
 @Dao

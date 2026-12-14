@@ -4,6 +4,7 @@ import com.example.unutma.NOTE_TYPE_LIST
 import com.example.unutma.Note
 import org.json.JSONArray
 import org.json.JSONObject
+import com.example.unutma.util.logWarn
 import java.util.concurrent.atomic.AtomicLong
 
 /**
@@ -39,6 +40,17 @@ data class ImageBlock(
 }
 
 data class AudioBlock(override val id: Long = newBlockId(), val path: String, val durationMs: Long) : Block
+
+/** The picture or voice file this block shows, or null for text and checkboxes. */
+val Block.mediaPath: String?
+    get() = when (this) {
+        is ImageBlock -> path
+        is AudioBlock -> path
+        else -> null
+    }
+
+/** Every picture and voice file the blocks use. */
+fun List<Block>.mediaPaths(): List<String> = mapNotNull { it.mediaPath }
 
 /** Voice files: Unutma records .m4a; Google Keep imports bring .3gp / .amr and others. */
 private val AUDIO_EXTENSIONS = setOf("m4a", "3gp", "amr", "aac", "mp3", "ogg", "opus", "wav")
@@ -84,8 +96,9 @@ fun parseBlocks(raw: String, type: String): List<Block> {
                 }
             }
             return out
-        } catch (_: Exception) {
+        } catch (e: Exception) {
             // Fall through and treat it as plain text rather than losing anything.
+            logWarn("A note body couldn't be read as blocks; showing it as text", e)
         }
     }
     // Notes saved by the earlier version of the app.
@@ -181,23 +194,14 @@ fun List<Block>.previewLine(): String {
     return ""
 }
 
+private val HEADING_MARK = Regex("(?m)^#{1,3} ")
+private val LINK_MARK = Regex("\\[\\[(.+?)]]")
+
 /** Removes heading, bold/italic (however combined) and [[link]] markers for previews, widgets and exports. */
 fun stripMarkdown(s: String): String =
-    s.replace(Regex("(?m)^#{1,3} "), "")
+    s.replace(HEADING_MARK, "")
         .let { Emphasis.strip(it) } // bold/italic stars, however they're combined
-        .replace(Regex("\\[\\[(.+?)]]"), "$1")
-
-/** Titles of notes linked from this one with [[Title]]. */
-fun List<Block>.linkedTitles(): List<String> {
-    val re = Regex("\\[\\[(.+?)]]")
-    return flatMap { b ->
-        when (b) {
-            is TextBlock -> re.findAll(b.text).map { it.groupValues[1].trim() }.toList()
-            is CheckBlock -> re.findAll(b.text).map { it.groupValues[1].trim() }.toList()
-            else -> emptyList()
-        }
-    }.distinct()
-}
+        .replace(LINK_MARK, "$1")
 
 fun noteDisplayTitle(note: Note, blocks: List<Block> = parseBlocks(note)): String =
     stripMarkdown(note.title).trim().ifBlank { blocks.previewLine().take(40).ifBlank { "Untitled" } }

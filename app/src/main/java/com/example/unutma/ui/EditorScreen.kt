@@ -84,6 +84,9 @@ import com.example.unutma.data.Prefs
 import com.example.unutma.data.Repo
 import com.example.unutma.data.Routines
 import com.example.unutma.data.TextBlock
+import com.example.unutma.data.Vault
+import com.example.unutma.data.mediaPaths
+import com.example.unutma.data.mergeEdits
 import com.example.unutma.data.noteDisplayTitle
 import com.example.unutma.data.parseBlocks
 import com.example.unutma.export.Exporter
@@ -99,6 +102,7 @@ import com.example.unutma.ui.theme.swatch
 import com.example.unutma.util.DateDetector
 import com.example.unutma.util.DetectedDate
 import com.example.unutma.util.Fmt
+import com.example.unutma.util.Lang
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.NonCancellable
 import kotlinx.coroutines.delay
@@ -134,20 +138,26 @@ fun EditorScreen(
     var state by remember(target) { mutableStateOf<EditorState?>(null) }
 
     LaunchedEffect(target) {
-        val existing = if (target.noteId > 0) withContext(Dispatchers.IO) { Repo.notes(ctx).get(target.noteId) } else null
+        // A routine whose period has rolled over is reset before it's shown.
+        val existing = if (target.noteId > 0) withContext(Dispatchers.IO) {
+            Repo.edit(ctx, target.noteId, touch = false) { Repo.resetIfDue(it) }
+        } else null
         if (target.noteId > 0 && existing == null) { onBack(); return@LaunchedEffect }
-        val reset = existing?.let { Repo.resetIfDue(it) }
-        if (reset != null) withContext(Dispatchers.IO) { Repo.save(ctx, reset, touch = false) }
-        var base = reset ?: existing ?: Note(type = target.type, labelId = target.labelId, title = target.title.orEmpty())
+        var base = existing ?: Note(type = target.type, labelId = target.labelId, title = target.title.orEmpty())
         // A locked note is encrypted: open it with the key the fingerprint check just made available.
         var key: ByteArray? = null
-        if (existing != null && com.example.unutma.data.Vault.isSealed(base.description)) {
-            val opened = withContext(Dispatchers.IO) { com.example.unutma.data.Vault.open(base.description) }
-            if (opened == null) {
-                android.widget.Toast.makeText(ctx, com.example.unutma.util.Lang.tr("Couldn't open this locked note. Unlock it and try again."), android.widget.Toast.LENGTH_LONG).show()
-                onBack(); return@LaunchedEffect
+        if (existing != null && Vault.isSealed(base.description)) {
+            when (val opened = withContext(Dispatchers.IO) { Vault.openResult(base.description) }) {
+                is Vault.Opened.Ok -> { base = base.copy(description = opened.plain); key = opened.key }
+                Vault.Opened.NeedsUnlock -> {
+                    Toast.makeText(ctx, Lang.tr("Couldn't open this locked note. Unlock it and try again."), Toast.LENGTH_LONG).show()
+                    onBack(); return@LaunchedEffect
+                }
+                Vault.Opened.KeyGone -> {
+                    Toast.makeText(ctx, Lang.tr("This locked note can't be opened on this phone: it was locked with another phone's key, or the screen lock was removed since."), Toast.LENGTH_LONG).show()
+                    onBack(); return@LaunchedEffect
+                }
             }
-            base = base.copy(description = opened.first); key = opened.second
         }
         val blocks = if (existing == null) {
             if (target.type == NOTE_TYPE_LIST) listOf(CheckBlock()) else listOf(TextBlock())
@@ -187,27 +197,56 @@ private fun Editor(
     val tint = if (label != null) swatch(labelKey).on(C.isDark) else C.accent
 
     // ─── Auto-save: a moment after every change, and when leaving ───
-    suspend fun persist() = saveLock.withLock {
+    /** Encrypts the body of a locked note (when the phone has a screen lock to protect the key). */
+    fun sealIfLocked(n: Note): Note =
+        if (!n.isLocked || Vault.isSealed(n.description) || !Vault.available(ctx)) n
+        else n.copy(description = Vault.seal(n.description, parseBlocks(n).mediaPaths(), s.vaultKey ?: Vault.newKey().also { s.vaultKey = it }))
+
+    /**
+     * Saves what you changed here. Only the fields you changed are written: everything else is taken
+     * from the newest saved version, so a reminder firing or a widget tick meanwhile isn't undone
+     * (see [mergeEdits]). An emptied note isn't saved while you type; when you leave it, it goes to
+     * Recently deleted, where it can still be brought back.
+     */
+    suspend fun persist(closing: Boolean = false) = saveLock.withLock {
         withContext(NonCancellable + Dispatchers.IO) {
             val v = s.version
             if (v == s.savedVersion) return@withContext // nothing changed since the last save
-            s.savedVersion = v
             if (s.isEmpty()) {
+                if (!closing) return@withContext
+                s.savedVersion = v
                 if (s.note.id != 0 && s.mediaPaths().isEmpty()) {
-                    Repo.deleteForever(ctx, listOf(s.note.id)) // an emptied note is not kept
-                    s.note = s.note.copy(id = 0)
+                    Repo.delete(ctx, listOf(s.note.id))
+                    withContext(Dispatchers.Main) { s.note = s.note.copy(id = 0) }
                 }
                 return@withContext
             }
-            // Locked notes are saved encrypted (when the phone has a screen lock to protect the key).
-            var toSave = s.toNote()
-            if (toSave.isLocked && com.example.unutma.data.Vault.available(ctx)) {
-                val key = s.vaultKey ?: com.example.unutma.data.Vault.newKey().also { s.vaultKey = it }
-                toSave = toSave.copy(description = com.example.unutma.data.Vault.seal(toSave.description, s.mediaPaths(), key))
-            }
-            val saved = Repo.save(ctx, toSave)
+            s.savedVersion = v
+            val mine = s.toNote() // the body unencrypted
+            val base = s.base
+            var written = mine
+            val saved = if (mine.id == 0) Repo.save(ctx, sealIfLocked(mine))
+            else Repo.edit(ctx, mine.id) { latest ->
+                val merged = mergeEdits(base, mine, latest)
+                // Only this editor changes a locked note's body, and it holds it unencrypted.
+                val locked = base.isLocked || mine.isLocked || merged.isLocked
+                written = if (locked) merged.copy(description = mine.description) else merged
+                sealIfLocked(written)
+            } ?: Repo.save(ctx, sealIfLocked(mine.copy(id = 0))) // deleted elsewhere meanwhile: keep what you wrote
             withContext(Dispatchers.Main) {
-                s.note = s.note.copy(id = saved.id, createdAt = saved.createdAt, updatedAt = saved.updatedAt)
+                val now = written.copy(
+                    id = saved.id, createdAt = saved.createdAt, updatedAt = saved.updatedAt,
+                    isArchived = saved.isArchived, deletedAt = saved.deletedAt,
+                )
+                // Fields you changed while this was saving keep your new values.
+                s.note = mergeEdits(base = mine, mine = s.note, latest = now)
+                // The body came from elsewhere (a widget tick, say): show it, unless you've typed since.
+                var body = now.description
+                if (body != mine.description && !s.hasUnsavedEdits) {
+                    s.applyOutside(parseBlocks(body, now.type))
+                    body = s.toNote().description
+                }
+                s.base = now.copy(description = body)
                 s.saveStatus = "saved"
             }
         }
@@ -222,8 +261,22 @@ private fun Editor(
     DisposableEffect(s) {
         onDispose {
             VoicePlayer.stop()
-            Repo.scope.launch { persist() }
+            Repo.scope.launch { persist(closing = true) }
         }
+    }
+    // Changes made elsewhere while the note is open (a reminder going off, Unpin in the notification,
+    // a tick from a widget, the midnight reset) show up here and aren't saved over.
+    val latestRow = allNotes.firstOrNull { it.id == s.note.id && it.id != 0 }
+    LaunchedEffect(latestRow) {
+        val latest = latestRow ?: return@LaunchedEffect
+        s.note = mergeEdits(base = s.base, mine = s.note, latest = latest)
+        val locked = latest.isLocked || s.base.isLocked || s.note.isLocked
+        var body = s.base.description
+        if (!locked && !s.hasUnsavedEdits && latest.description != s.base.description) {
+            s.applyOutside(parseBlocks(latest))
+            body = s.toNote().description
+        }
+        s.base = latest.copy(title = s.base.title, description = body)
     }
     BackHandler { onBack() }
 
@@ -291,13 +344,6 @@ private fun Editor(
     var detailsSheet by remember { mutableStateOf(false) }
 
     fun updateNote(change: (Note) -> Note) { s.note = change(s.note); s.metaChanged() }
-
-    // "Unpin" tapped in the notification while this note is open: follow the saved value, so the
-    // pin button updates and the next auto-save doesn't pin the note again.
-    val savedPinned = allNotes.firstOrNull { it.id == s.note.id && it.id != 0 }?.pinnedToBar
-    LaunchedEffect(savedPinned) {
-        if (savedPinned != null && savedPinned != s.note.pinnedToBar) s.note = s.note.copy(pinnedToBar = savedPinned)
-    }
 
     // ─── Date detection: "Dentist on Monday 09:30" offers a reminder ───
     var suggestion by remember { mutableStateOf<DetectedDate?>(null) }
@@ -662,8 +708,7 @@ private fun Editor(
         labels, s.note.labelId, { id -> updateNote { it.copy(labelId = id) } }, onManageLabels, { labelDialog = false },
         onCreate = { name, color ->
             scope.launch {
-                val pos = (labels.maxOfOrNull { it.position } ?: -1) + 1
-                val id = withContext(Dispatchers.IO) { Repo.labels(ctx).insert(Label(name = name, color = color, position = pos)).toInt() }
+                val id = withContext(Dispatchers.IO) { Repo.addLabel(ctx, name, color) }
                 updateNote { it.copy(labelId = id) }
             }
         },

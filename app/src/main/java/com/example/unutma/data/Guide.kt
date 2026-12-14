@@ -175,7 +175,7 @@ object Guide {
                 t("""
                     **Pin to the notification bar**: Details › Pin to notification bar keeps a note in your notifications; if you swipe it away it comes straight back. You can tick a checklist's items right there. Settings › Show pinned notes opened keeps them with your main notifications, where Android opens the top one up.
 
-                    **Lock**: Details › Lock (or hold notes › ⋯ › Lock) hides a note behind your fingerprint or screen lock — in the list, widgets and notifications too — and encrypts what's in it. If you ever remove your phone's screen lock, Android deletes the key and locked notes can't be opened, so unlock them first.
+                    **Lock**: Details › Lock (or hold notes › ⋯ › Lock) hides a note behind your fingerprint or screen lock — in the list, widgets and notifications too — and encrypts what's in it. If you ever remove your phone's screen lock, Android deletes the key and locked notes can't be opened, so unlock them first. The key never leaves your phone: to move locked notes to a new phone, use Settings › Backup (Android's own Google backup brings them over still locked, and they can't be opened there).
 
                     **Archive and Recently deleted**: ⋯ › Archive keeps notes you put away until you restore them. Deleted notes wait in ⋯ › Recently deleted for a week before they're removed (change how long in Settings), so you can restore them. Both keep their label.
 

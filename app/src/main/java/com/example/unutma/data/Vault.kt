@@ -5,7 +5,9 @@ import android.content.Context
 import android.os.Build
 import android.security.keystore.KeyGenParameterSpec
 import android.security.keystore.KeyProperties
+import android.security.keystore.UserNotAuthenticatedException
 import android.util.Base64
+import com.example.unutma.util.logWarn
 import org.json.JSONArray
 import org.json.JSONObject
 import java.security.KeyFactory
@@ -69,7 +71,10 @@ object Vault {
             KeyPairGenerator.getInstance(KeyProperties.KEY_ALGORITHM_RSA, "AndroidKeyStore").apply { initialize(spec) }.generateKeyPair()
         }
         true
-    } catch (_: Exception) { false }
+    } catch (e: Exception) {
+        logWarn("Couldn't create the key for locked notes", e)
+        false
+    }
 
     /** A fresh random key for a note. */
     fun newKey(): ByteArray = ByteArray(32).also { SecureRandom().nextBytes(it) }
@@ -92,25 +97,47 @@ object Vault {
             .toString()
     }
 
-    /**
-     * Decrypts a sealed body. Needs a fingerprint/screen-lock unlock in the last 30 seconds.
-     * Returns the plain body and the note's key (kept to re-encrypt while you edit), or null.
-     */
-    fun open(sealed: String): Pair<String, ByteArray>? = try {
+    /** What happened when a locked note was opened. */
+    sealed interface Opened {
+        /** The plain body and the note's key (kept to re-encrypt while you edit). */
+        class Ok(val plain: String, val key: ByteArray) : Opened
+        /** The fingerprint/screen-lock check is more than 30 seconds old: unlock and try again. */
+        data object NeedsUnlock : Opened
+        /**
+         * This phone's key can't open it: the note was locked on another phone (and arrived through
+         * Android's own backup), or the screen lock was removed since. Trying again won't help.
+         */
+        data object KeyGone : Opened
+    }
+
+    /** Decrypts a sealed body. Needs a fingerprint/screen-lock unlock in the last 30 seconds. */
+    fun openResult(sealed: String): Opened = try {
         val o = JSONObject(sealed)
-        val priv = keyStore().getKey(ALIAS, null) as PrivateKey
+        val priv = keyStore().getKey(ALIAS, null) as? PrivateKey ?: return Opened.KeyGone
         val key = Cipher.getInstance(RSA).apply { init(Cipher.DECRYPT_MODE, priv, oaep) }.doFinal(unb64(o.getString("k")))
         val aes = Cipher.getInstance("AES/GCM/NoPadding").apply {
             init(Cipher.DECRYPT_MODE, SecretKeySpec(key, "AES"), GCMParameterSpec(128, unb64(o.getString("iv"))))
         }
-        String(aes.doFinal(unb64(o.getString("c"))), Charsets.UTF_8) to key
-    } catch (_: Exception) { null }
+        Opened.Ok(String(aes.doFinal(unb64(o.getString("c"))), Charsets.UTF_8), key)
+    } catch (e: UserNotAuthenticatedException) {
+        Opened.NeedsUnlock
+    } catch (e: Exception) {
+        logWarn("A locked note couldn't be decrypted with this phone's key", e)
+        Opened.KeyGone
+    }
+
+    /** The plain body and the note's key, or null if it can't be opened right now. */
+    fun open(sealed: String): Pair<String, ByteArray>? =
+        (openResult(sealed) as? Opened.Ok)?.let { it.plain to it.key }
 
     /** Picture and voice file paths kept beside the encrypted text. */
     fun mediaPaths(sealed: String): List<String> = try {
         val a = JSONObject(sealed).optJSONArray("m") ?: JSONArray()
         (0 until a.length()).map { a.getString(it) }
-    } catch (_: Exception) { emptyList() }
+    } catch (e: Exception) {
+        logWarn("A locked note's file list couldn't be read", e)
+        emptyList()
+    }
 
     private fun b64(b: ByteArray) = Base64.encodeToString(b, Base64.NO_WRAP)
     private fun unb64(s: String) = Base64.decode(s, Base64.NO_WRAP)

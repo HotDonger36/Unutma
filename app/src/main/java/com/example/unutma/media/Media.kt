@@ -5,11 +5,14 @@ import android.graphics.Bitmap
 import android.graphics.BitmapFactory
 import android.graphics.Matrix
 import android.media.ExifInterface
+import android.media.MediaMetadataRetriever
 import android.media.MediaPlayer
 import android.media.MediaRecorder
 import android.net.Uri
 import android.os.Build
 import android.util.LruCache
+import com.example.unutma.util.logWarn
+import com.example.unutma.util.tryOrLog
 import com.google.mlkit.vision.common.InputImage
 import com.google.mlkit.vision.text.TextRecognition
 import com.google.mlkit.vision.text.latin.TextRecognizerOptions
@@ -17,7 +20,39 @@ import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
 import java.io.File
 import java.io.FileOutputStream
+import java.io.InputStream
 import java.util.UUID
+
+/** The app's own folders for note pictures and voice notes (under filesDir), and copying files into them. */
+object AppFiles {
+    const val IMAGES = "images"
+    const val AUDIO = "audio"
+
+    fun dir(ctx: Context, name: String): File = File(ctx.filesDir, name).apply { mkdirs() }
+
+    /** A new, unused file in [dirName] with the extension [ext]. */
+    fun newFile(ctx: Context, dirName: String, ext: String): File = File(dir(ctx, dirName), UUID.randomUUID().toString() + "." + ext)
+
+    /** Copies [src] (from a backup or a Google Keep export) into [dirName] under a new name; returns the copy. */
+    fun copyIn(ctx: Context, src: File, dirName: String): File {
+        val ext = src.extension.ifBlank { if (dirName == AUDIO) "m4a" else "jpg" }
+        return newFile(ctx, dirName, ext).also { src.copyTo(it, overwrite = true) }
+    }
+
+    /** How long a voice file plays, in ms (0 if it can't be read). */
+    fun audioDuration(f: File): Long {
+        val r = MediaMetadataRetriever()
+        return try {
+            r.setDataSource(f.absolutePath)
+            r.extractMetadata(MediaMetadataRetriever.METADATA_KEY_DURATION)?.toLongOrNull() ?: 0L
+        } catch (e: Exception) {
+            logWarn("Couldn't read the length of ${f.name}", e)
+            0L
+        } finally {
+            r.release()
+        }
+    }
+}
 
 /** Pictures in notes are copied into the app's own storage, so they survive the original being deleted. */
 object Images {
@@ -25,61 +60,82 @@ object Images {
         override fun sizeOf(key: String, value: Bitmap) = value.byteCount
     }
 
-    suspend fun import(ctx: Context, uri: Uri): String? = withContext(Dispatchers.IO) {
-        try {
-            val bounds = BitmapFactory.Options().apply { inJustDecodeBounds = true }
-            ctx.contentResolver.openInputStream(uri)?.use { BitmapFactory.decodeStream(it, null, bounds) }
-            if (bounds.outWidth <= 0) return@withContext null
-            var sample = 1
-            while (bounds.outWidth / (sample * 2) >= 2048 || bounds.outHeight / (sample * 2) >= 2048) sample *= 2
-            val opts = BitmapFactory.Options().apply { inSampleSize = sample }
-            var bmp = ctx.contentResolver.openInputStream(uri)?.use { BitmapFactory.decodeStream(it, null, opts) }
-                ?: return@withContext null
-            val rotation = try {
-                ctx.contentResolver.openInputStream(uri)?.use {
-                    when (ExifInterface(it).getAttributeInt(ExifInterface.TAG_ORIENTATION, ExifInterface.ORIENTATION_NORMAL)) {
-                        ExifInterface.ORIENTATION_ROTATE_90 -> 90f
-                        ExifInterface.ORIENTATION_ROTATE_180 -> 180f
-                        ExifInterface.ORIENTATION_ROTATE_270 -> 270f
-                        else -> 0f
-                    }
-                } ?: 0f
-            } catch (_: Exception) { 0f }
-            if (rotation != 0f) {
-                val m = Matrix().apply { postRotate(rotation) }
-                bmp = Bitmap.createBitmap(bmp, 0, 0, bmp.width, bmp.height, m, true)
+    /** How far a photo has to be turned to stand the right way up (from its EXIF data). */
+    private fun rotationOf(open: () -> InputStream?): Float = tryOrLog("Couldn't read a photo's orientation") {
+        open()?.use {
+            when (ExifInterface(it).getAttributeInt(ExifInterface.TAG_ORIENTATION, ExifInterface.ORIENTATION_NORMAL)) {
+                ExifInterface.ORIENTATION_ROTATE_90 -> 90f
+                ExifInterface.ORIENTATION_ROTATE_180 -> 180f
+                ExifInterface.ORIENTATION_ROTATE_270 -> 270f
+                else -> 0f
             }
-            val dir = File(ctx.filesDir, "images").apply { mkdirs() }
-            val f = File(dir, UUID.randomUUID().toString() + ".jpg")
-            FileOutputStream(f).use { bmp.compress(Bitmap.CompressFormat.JPEG, 88, it) }
-            f.absolutePath
-        } catch (_: Exception) { null }
+        }
+    } ?: 0f
+
+    private fun rotated(bmp: Bitmap, degrees: Float): Bitmap =
+        if (degrees == 0f) bmp
+        else Bitmap.createBitmap(bmp, 0, 0, bmp.width, bmp.height, Matrix().apply { postRotate(degrees) }, true)
+
+    /** The smallest power-of-two step that keeps the picture at least [maxSide] wide/high. */
+    private fun sampleFor(width: Int, height: Int, maxSide: Int): Int {
+        var sample = 1
+        while (width / (sample * 2) >= maxSide || height / (sample * 2) >= maxSide) sample *= 2
+        return sample
     }
 
+    /** Copies a picture the user picked into the app (at most 2048 px, upright, as JPEG). Returns its path. */
+    suspend fun import(ctx: Context, uri: Uri): String? = withContext(Dispatchers.IO) {
+        tryOrLog("Couldn't add a picture") {
+            val bounds = BitmapFactory.Options().apply { inJustDecodeBounds = true }
+            ctx.contentResolver.openInputStream(uri)?.use { BitmapFactory.decodeStream(it, null, bounds) }
+            if (bounds.outWidth <= 0) return@tryOrLog null
+            val opts = BitmapFactory.Options().apply { inSampleSize = sampleFor(bounds.outWidth, bounds.outHeight, 2048) }
+            val bmp = ctx.contentResolver.openInputStream(uri)?.use { BitmapFactory.decodeStream(it, null, opts) }
+                ?: return@tryOrLog null
+            val upright = rotated(bmp, rotationOf { ctx.contentResolver.openInputStream(uri) })
+            val f = AppFiles.newFile(ctx, AppFiles.IMAGES, "jpg")
+            FileOutputStream(f).use { upright.compress(Bitmap.CompressFormat.JPEG, 88, it) }
+            f.absolutePath
+        }
+    }
+
+    /**
+     * Loads a note's picture about [maxWidth] px wide, upright. Pictures added in Unutma are already
+     * upright; ones brought in from Google Keep may still need turning.
+     */
     suspend fun load(path: String, maxWidth: Int): Bitmap? = withContext(Dispatchers.IO) {
-        val key = "$path@$maxWidth"
+        val width = maxWidth.coerceAtLeast(64)
+        val key = "$path@$width"
         cache.get(key)?.let { return@withContext it }
-        try {
+        tryOrLog("Couldn't load a picture") {
             val bounds = BitmapFactory.Options().apply { inJustDecodeBounds = true }
             BitmapFactory.decodeFile(path, bounds)
-            if (bounds.outWidth <= 0) return@withContext null
-            var sample = 1
-            while (bounds.outWidth / (sample * 2) >= maxWidth) sample *= 2
-            BitmapFactory.decodeFile(path, BitmapFactory.Options().apply { inSampleSize = sample })?.also { cache.put(key, it) }
-        } catch (_: Exception) { null }
+            if (bounds.outWidth <= 0) return@tryOrLog null
+            val bmp = BitmapFactory.decodeFile(path, BitmapFactory.Options().apply { inSampleSize = sampleOnWidth(bounds.outWidth, width) })
+                ?: return@tryOrLog null
+            rotated(bmp, rotationOf { File(path).inputStream() }).also { cache.put(key, it) }
+        }
+    }
+
+    private fun sampleOnWidth(width: Int, maxWidth: Int): Int {
+        var sample = 1
+        while (width / (sample * 2) >= maxWidth) sample *= 2
+        return sample
     }
 }
 
 /** Reads the words in a photo (receipts, tickets, whiteboards) with on-device ML Kit. */
 object Ocr {
     fun extract(ctx: Context, path: String, done: (String?) -> Unit) {
+        val client = TextRecognition.getClient(TextRecognizerOptions.DEFAULT_OPTIONS)
         try {
-            val image = InputImage.fromFilePath(ctx, Uri.fromFile(File(path)))
-            TextRecognition.getClient(TextRecognizerOptions.DEFAULT_OPTIONS)
-                .process(image)
+            client.process(InputImage.fromFilePath(ctx, Uri.fromFile(File(path))))
                 .addOnSuccessListener { done(it.text) }
-                .addOnFailureListener { done(null) }
-        } catch (_: Exception) {
+                .addOnFailureListener { e -> logWarn("Text recognition failed", e); done(null) }
+                .addOnCompleteListener { client.close() }
+        } catch (e: Exception) {
+            logWarn("Text recognition couldn't start", e)
+            client.close()
             done(null)
         }
     }
@@ -94,8 +150,7 @@ class VoiceRecorder(private val ctx: Context) {
     val isRecording get() = recorder != null
 
     fun start(): Boolean {
-        val dir = File(ctx.filesDir, "audio").apply { mkdirs() }
-        val f = File(dir, UUID.randomUUID().toString() + ".m4a")
+        val f = AppFiles.newFile(ctx, AppFiles.AUDIO, "m4a")
         return try {
             @Suppress("DEPRECATION")
             val r = if (Build.VERSION.SDK_INT >= 31) MediaRecorder(ctx) else MediaRecorder()
@@ -109,7 +164,8 @@ class VoiceRecorder(private val ctx: Context) {
             r.start()
             recorder = r; file = f; startedAt = System.currentTimeMillis()
             true
-        } catch (_: Exception) {
+        } catch (e: Exception) {
+            logWarn("Couldn't start recording", e)
             f.delete(); recorder = null; false
         }
     }
@@ -121,16 +177,22 @@ class VoiceRecorder(private val ctx: Context) {
         recorder = null
         val duration = System.currentTimeMillis() - startedAt
         return try {
-            r.stop(); r.release()
+            r.stop()
             if (f != null && duration > 400) f.absolutePath to duration else { f?.delete(); null }
-        } catch (_: Exception) {
-            r.release(); f?.delete(); null
+        } catch (e: Exception) {
+            // stop() throws when almost nothing was recorded.
+            logWarn("Recording stopped without a usable clip", e)
+            f?.delete(); null
+        } finally {
+            r.release()
         }
     }
 
     fun cancel() {
-        try { recorder?.stop() } catch (_: Exception) {}
-        recorder?.release(); recorder = null
+        val r = recorder ?: return
+        recorder = null
+        tryOrLog("Couldn't stop the recorder") { r.stop() }
+        r.release()
         file?.delete()
     }
 }
@@ -143,20 +205,26 @@ object VoicePlayer {
 
     fun play(path: String, onDone: () -> Unit) {
         stop()
+        val p = MediaPlayer()
         try {
-            val p = MediaPlayer()
             p.setDataSource(path)
             p.setOnCompletionListener { stop(); onDone() }
             p.prepare()
             p.start()
             player = p; playingPath = path
-        } catch (_: Exception) { stop(); onDone() }
+        } catch (e: Exception) {
+            logWarn("Couldn't play a voice note", e)
+            p.release()
+            onDone()
+        }
     }
 
-    fun position(): Int = try { player?.currentPosition ?: 0 } catch (_: Exception) { 0 }
+    fun position(): Int = tryOrLog("Couldn't read the playing position") { player?.currentPosition } ?: 0
 
     fun stop() {
-        try { player?.stop() } catch (_: Exception) {}
-        player?.release(); player = null; playingPath = null
+        val p = player ?: return
+        player = null; playingPath = null
+        tryOrLog("Couldn't stop the player") { p.stop() }
+        p.release()
     }
 }

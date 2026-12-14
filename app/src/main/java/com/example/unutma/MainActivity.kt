@@ -219,7 +219,7 @@ fun UnutmaApp(settings: Settings, incoming: MutableState<Intent?>, unlock: (() -
     BackHandler(enabled = stack.size > 1) { pop() }
 
     val routines = rememberRoutines(notes, labels)
-    fun tick(n: Note, index: Int) { scope.launch { Repo.toggleCheck(ctx, n.id, index) } }
+    fun tick(n: Note, index: Int) { Repo.scope.launch { Repo.toggleCheck(ctx, n.id, index) } }
 
     Box(Modifier.fillMaxSize().background(C.bg)) {
         when (val r = stack.last()) {
@@ -242,12 +242,7 @@ fun UnutmaApp(settings: Settings, incoming: MutableState<Intent?>, unlock: (() -
                 onVoice = ::talk,
                 onArchive = { push(Route.Archive) },
                 onDeleted = { push(Route.Deleted) },
-                onReorderLabels = { list ->
-                    scope.launch {
-                        list.forEachIndexed { i, x -> if (x.position != i) Repo.labels(ctx).update(x.copy(position = i)) }
-                        com.example.unutma.widget.Widgets.refreshAll(ctx)
-                    }
-                },
+                onReorderLabels = { list -> Repo.scope.launch { Repo.reorderLabels(ctx, list) } },
                 onSortCustom = {
                     Prefs.get(ctx).update { it.copy(sortOrder = com.example.unutma.data.SortOrder.CUSTOM) }
                     Toast.makeText(ctx, com.example.unutma.util.Lang.tr("Sorted by your order now. Change it in Settings › Sort order."), Toast.LENGTH_SHORT).show()
@@ -255,12 +250,8 @@ fun UnutmaApp(settings: Settings, incoming: MutableState<Intent?>, unlock: (() -
                 onLabels = { push(Route.Labels(create = labels.isEmpty())) },
                 onSettings = { push(Route.Settings) },
                 onFeedback = ::feedback,
-                onSetLabel = { ids, labelId -> scope.launch { Repo.saveAll(ctx, notes.filter { it.id in ids }.map { it.copy(labelId = labelId) }) } },
-                onTogglePinTop = { ids ->
-                    val chosen = notes.filter { it.id in ids }
-                    val pin = !chosen.all { it.isPinned }
-                    scope.launch { Repo.saveAll(ctx, chosen.map { it.copy(isPinned = pin) }) }
-                },
+                onSetLabel = { ids, labelId -> Repo.scope.launch { Repo.setLabel(ctx, ids, labelId) } },
+                onTogglePinTop = { ids -> Repo.scope.launch { Repo.togglePinTop(ctx, ids) } },
                 onToggleLock = { ids ->
                     val chosen = notes.filter { it.id in ids }
                     if (chosen.isNotEmpty() && chosen.all { it.isLocked }) {
@@ -273,18 +264,12 @@ fun UnutmaApp(settings: Settings, incoming: MutableState<Intent?>, unlock: (() -
                                 }
                             }
                         }
-                    } else Repo.scope.launch {
-                        Repo.saveAll(ctx, chosen.map { it.copy(isLocked = true) })
-                        Repo.sealLockedNotes(ctx) // encrypt them straight away
-                    }
+                    } else Repo.scope.launch { Repo.lock(ctx, ids) }
                 },
-                onArchiveNotes = { ids -> scope.launch { Repo.archive(ctx, ids, deleted = false) } },
-                onDeleteNotes = { ids -> scope.launch { Repo.delete(ctx, ids) } },
+                onArchiveNotes = { ids -> Repo.scope.launch { Repo.archive(ctx, ids, deleted = false) } },
+                onDeleteNotes = { ids -> Repo.scope.launch { Repo.delete(ctx, ids) } },
                 onCreateLabelFor = { ids, name, color ->
-                    scope.launch {
-                        val id = Repo.labels(ctx).insert(Label(name = name, color = color, position = (labels.maxOfOrNull { it.position } ?: 0) + 1)).toInt()
-                        Repo.saveAll(ctx, notes.filter { it.id in ids }.map { it.copy(labelId = id) })
-                    }
+                    Repo.scope.launch { Repo.setLabel(ctx, ids, Repo.addLabel(ctx, name, color)) }
                 },
             )
             }
@@ -310,32 +295,19 @@ fun UnutmaApp(settings: Settings, incoming: MutableState<Intent?>, unlock: (() -
                 archiveDays = settings.archiveDays,
                 deletedView = r == Route.Deleted,
                 onBack = ::pop,
-                onRestore = { n -> scope.launch { Repo.restore(ctx, listOf(n.id)) } },
-                onDelete = { ids -> scope.launch { Repo.delete(ctx, ids) } },
-                onDeleteForever = { ids -> scope.launch { Repo.deleteForever(ctx, ids) } },
+                onRestore = { n -> Repo.scope.launch { Repo.restore(ctx, listOf(n.id)) } },
+                onDelete = { ids -> Repo.scope.launch { Repo.delete(ctx, ids) } },
+                onDeleteForever = { ids -> Repo.scope.launch { Repo.deleteForever(ctx, ids) } },
             )
             is Route.Labels -> LabelsScreen(
                 startCreating = r.create,
                 labels = labels,
                 counts = notes.groupingBy { it.labelId ?: -1 }.eachCount(),
                 onBack = ::pop,
-                onAdd = { name, color ->
-                    scope.launch { Repo.labels(ctx).insert(Label(name = name, color = color, position = (labels.maxOfOrNull { it.position } ?: 0) + 1)) }
-                },
-                onUpdate = { l -> scope.launch { Repo.labels(ctx).update(l); com.example.unutma.widget.Widgets.refreshAll(ctx) } },
-                onDelete = { l ->
-                    scope.launch {
-                        Repo.notes(ctx).clearLabel(l.id)
-                        Repo.labels(ctx).delete(l)
-                        com.example.unutma.widget.Widgets.refreshAll(ctx)
-                    }
-                },
-                onReorder = { list ->
-                    scope.launch {
-                        list.forEachIndexed { i, x -> if (x.position != i) Repo.labels(ctx).update(x.copy(position = i)) }
-                        com.example.unutma.widget.Widgets.refreshAll(ctx)
-                    }
-                },
+                onAdd = { name, color -> Repo.scope.launch { Repo.addLabel(ctx, name, color) } },
+                onUpdate = { l -> Repo.scope.launch { Repo.updateLabel(ctx, l) } },
+                onDelete = { l -> Repo.scope.launch { Repo.deleteLabel(ctx, l) } },
+                onReorder = { list -> Repo.scope.launch { Repo.reorderLabels(ctx, list) } },
             )
         }
     }

@@ -12,9 +12,7 @@ import android.graphics.Paint
 import android.graphics.RectF
 import android.net.Uri
 import android.os.Build
-import android.text.SpannableString
-import android.text.Spanned
-import android.text.style.StrikethroughSpan
+import android.os.Bundle
 import android.util.TypedValue
 import android.view.View
 import android.widget.RemoteViews
@@ -27,15 +25,19 @@ import com.example.unutma.R
 import com.example.unutma.data.CheckBlock
 import com.example.unutma.data.Prefs
 import com.example.unutma.data.Repo
+import com.example.unutma.data.TextBlock
 import com.example.unutma.data.checkProgress
-import com.example.unutma.data.firstUnchecked
 import com.example.unutma.data.noteDisplayTitle
 import com.example.unutma.data.parseBlocks
 import com.example.unutma.data.previewLine
 import com.example.unutma.data.stripMarkdown
 import com.example.unutma.notify.Notifier
+import com.example.unutma.notify.RequestCodes
 import com.example.unutma.ui.theme.swatch
 import com.example.unutma.util.Fmt
+import com.example.unutma.util.Lang
+import com.example.unutma.util.logWarn
+import com.example.unutma.util.tryOrLog
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.runBlocking
 
@@ -49,7 +51,26 @@ object Widgets {
         DailyListWidget::class.java, RingListWidget::class.java, NextUpWidget::class.java, StreakWidget::class.java,
     )
 
-    /** Redraws every widget. Called after any change to a note. */
+    /**
+     * Redraws only what one note's change can affect: the widgets showing that note and the notes
+     * list widget. (Calendar widgets follow the calendar through CalendarWatch.)
+     */
+    fun refreshForNote(ctx: Context, noteId: Int) {
+        val app = ctx.applicationContext
+        Repo.scope.launch {
+            tryOrLog("Couldn't redraw the widgets") {
+                val mgr = AppWidgetManager.getInstance(app)
+                val p = Prefs.get(app)
+                NotesListWidget.refresh(app, mgr)
+                for (cls in noteProviders) {
+                    val ids = mgr.getAppWidgetIds(ComponentName(app, cls)).filter { p.widgetNote(it) == noteId }.toIntArray()
+                    if (ids.isNotEmpty()) cls.getDeclaredConstructor().newInstance().renderAll(app, mgr, ids)
+                }
+            }
+        }
+    }
+
+    /** Redraws every widget (after changes to many notes, labels or settings, and once a day). */
     fun refreshAll(ctx: Context) {
         val app = ctx.applicationContext
         Repo.scope.launch {
@@ -64,7 +85,9 @@ object Widgets {
                     val provider = cls.getDeclaredConstructor().newInstance()
                     provider.renderAll(app, mgr, ids)
                 }
-            } catch (_: Exception) {}
+            } catch (e: Exception) {
+                logWarn("Couldn't redraw the widgets", e)
+            }
         }
     }
 
@@ -127,7 +150,7 @@ object Widgets {
             data = Uri.parse("unutma://widget/$widgetId")
             flags = Intent.FLAG_ACTIVITY_NEW_TASK
         }
-        return PendingIntent.getActivity(ctx, 50_000 + widgetId, i, PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE)
+        return PendingIntent.getActivity(ctx, RequestCodes.WIDGET_SETTINGS + widgetId, i, PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE)
     }
 }
 
@@ -140,11 +163,14 @@ class QuickCaptureWidget : AppWidgetProvider() {
         fun render(ctx: Context, mgr: AppWidgetManager, ids: IntArray) {
             for (id in ids) {
                 val v = RemoteViews(ctx.packageName, R.layout.widget_quick)
-                v.setOnClickPendingIntent(R.id.w_quick_name, Widgets.openApp(ctx, Intent.ACTION_MAIN, 40_001))
-                v.setOnClickPendingIntent(R.id.w_quick_note, Widgets.openApp(ctx, MainActivity.ACTION_NEW_NOTE, 40_002))
-                v.setOnClickPendingIntent(R.id.w_quick_list, Widgets.openApp(ctx, MainActivity.ACTION_NEW_LIST, 40_003))
-                v.setOnClickPendingIntent(R.id.w_quick_mic, Widgets.openApp(ctx, MainActivity.ACTION_VOICE, 40_004))
+                v.setOnClickPendingIntent(R.id.w_quick_name, Widgets.openApp(ctx, Intent.ACTION_MAIN, RequestCodes.QUICK_OPEN_APP))
+                v.setOnClickPendingIntent(R.id.w_quick_note, Widgets.openApp(ctx, MainActivity.ACTION_NEW_NOTE, RequestCodes.QUICK_NEW_NOTE))
+                v.setOnClickPendingIntent(R.id.w_quick_list, Widgets.openApp(ctx, MainActivity.ACTION_NEW_LIST, RequestCodes.QUICK_NEW_LIST))
+                v.setOnClickPendingIntent(R.id.w_quick_mic, Widgets.openApp(ctx, MainActivity.ACTION_VOICE, RequestCodes.QUICK_VOICE))
                 v.setInt(R.id.w_quick_mic, "setColorFilter", Widgets.accent(ctx))
+                v.setContentDescription(R.id.w_quick_note, Lang.str(R.string.new_note))
+                v.setContentDescription(R.id.w_quick_list, Lang.str(R.string.new_checklist))
+                v.setContentDescription(R.id.w_quick_mic, Lang.str(R.string.talk_to_create_a_note))
                 mgr.updateAppWidget(id, v)
             }
         }
@@ -153,11 +179,27 @@ class QuickCaptureWidget : AppWidgetProvider() {
 
 // ─── Widgets that show one chosen note ───────────────────────────────────────
 
+/**
+ * How much height a widget has, in dp (portrait), divided by its text scale, so builders can drop
+ * rows or lines that wouldn't fit instead of letting text spill out. [dp] 0 = not known (show everything).
+ */
+class WidgetRoom(val dp: Int) {
+    /** How many rows of [rowDp] fit after [usedDp] of fixed content (at most [max]). */
+    fun rowsThatFit(usedDp: Int, rowDp: Int, max: Int): Int =
+        if (dp <= 0) max else ((dp - usedDp) / rowDp).coerceIn(0, max)
+
+    /** True when the widget is known to be shorter than [limitDp]. */
+    fun shorterThan(limitDp: Int): Boolean = dp in 1 until limitDp
+}
+
 abstract class NoteWidgetBase : AppWidgetProvider() {
     /** Which notes can be chosen for this widget in the picker. */
     abstract fun accepts(note: Note): Boolean
-    abstract fun build(ctx: Context, widgetId: Int, note: Note, label: Label?): RemoteViews
-    open val pickerTitle = "Choose a note"
+    abstract fun build(ctx: Context, widgetId: Int, note: Note, label: Label?, room: WidgetRoom): RemoteViews
+    open val pickerTitle: String get() = Lang.str(R.string.choose_a_note)
+
+    /** Called after each redraw (a list widget reloads its rows here). */
+    protected open fun afterUpdate(mgr: AppWidgetManager, widgetId: Int) {}
 
     override fun onUpdate(context: Context, mgr: AppWidgetManager, ids: IntArray) {
         val pending = goAsync()
@@ -188,19 +230,9 @@ abstract class NoteWidgetBase : AppWidgetProvider() {
     }
 
     /** Resizing a widget redraws it, so the content is fitted to the new size. */
-    override fun onAppWidgetOptionsChanged(context: Context, mgr: AppWidgetManager, id: Int, newOptions: android.os.Bundle) {
+    override fun onAppWidgetOptionsChanged(context: Context, mgr: AppWidgetManager, id: Int, newOptions: Bundle) {
         onUpdate(context, mgr, intArrayOf(id))
     }
-
-    /**
-     * The widget's height in dp (portrait), divided by its text scale, while [build] runs — so
-     * builders can drop rows or lines that wouldn't fit instead of letting text spill out.
-     */
-    protected var roomDp: Int = 0
-
-    /** How many rows of [rowDp] fit after [usedDp] of fixed content. */
-    protected fun rowsThatFit(usedDp: Int, rowDp: Int, max: Int): Int =
-        if (roomDp <= 0) max else ((roomDp - usedDp) / rowDp).coerceIn(0, max)
 
     suspend fun renderAll(ctx: Context, mgr: AppWidgetManager, ids: IntArray) {
         val labels = Repo.labels(ctx).all()
@@ -209,41 +241,42 @@ abstract class NoteWidgetBase : AppWidgetProvider() {
             val opts = mgr.getAppWidgetOptions(id)
             val h = opts.getInt(AppWidgetManager.OPTION_APPWIDGET_MAX_HEIGHT).takeIf { it > 0 }
                 ?: opts.getInt(AppWidgetManager.OPTION_APPWIDGET_MIN_HEIGHT)
-            roomDp = if (h <= 0) 0 else (h / p.widgetTextSize(id).scale).toInt()
+            val room = WidgetRoom(if (h <= 0) 0 else (h / p.widgetTextSize(id).scale).toInt())
             val noteId = p.widgetNote(id)
             val note = if (noteId > 0) Repo.notes(ctx).get(noteId) else null
             val views = if (note == null || note.isArchived) empty(ctx, id)
-            else build(ctx, id, Repo.resetIfDue(note) ?: note, labels.firstOrNull { it.id == note.labelId })
+            else build(ctx, id, Repo.resetIfDue(note) ?: note, labels.firstOrNull { it.id == note.labelId }, room)
             mgr.updateAppWidget(id, views)
-            if (this is ListWidget) mgr.notifyAppWidgetViewDataChanged(id, R.id.w_list_items)
+            afterUpdate(mgr, id)
         }
     }
 
     private fun empty(ctx: Context, id: Int): RemoteViews =
         RemoteViews(ctx.packageName, R.layout.widget_empty).apply {
             setOnClickPendingIntent(R.id.w_empty_root, Widgets.configure(ctx, id, this@NoteWidgetBase.javaClass))
+            text(R.id.w_empty_text, Lang.str(R.string.tap_to_choose_a_note))
         }
 }
 
 /** Small countdown: big number of days until a countdown (or reminder). */
 class CountdownWidget : NoteWidgetBase() {
-    override val pickerTitle = "Choose a countdown"
+    override val pickerTitle: String get() = Lang.str(R.string.choose_a_countdown)
     override fun accepts(note: Note) = note.countdownAt != null || note.reminderAt != null || note.expiresAt != null
 
-    override fun build(ctx: Context, widgetId: Int, note: Note, label: Label?): RemoteViews {
+    override fun build(ctx: Context, widgetId: Int, note: Note, label: Label?, room: WidgetRoom): RemoteViews {
         val color = Widgets.labelColor(ctx, label)
         val target = note.countdownAt ?: note.reminderAt ?: note.expiresAt
         val now = System.currentTimeMillis()
         val diff = if (target == null) 0L else target - now
         // Days, or hours/minutes once it is less than a day away.
         val (number, unit) = when {
-            target == null || diff <= 0 -> 0L to "days"
-            diff < 60 * 60 * 1000L -> (diff / 60_000).coerceAtLeast(1) to "min"
-            diff < 24 * 60 * 60 * 1000L -> (diff / 3_600_000) to (if (diff / 3_600_000 == 1L) "hour" else "hours")
-            else -> Fmt.daysBetween(now, target).let { it to (if (it == 1L) "day" else "days") }
+            target == null || diff <= 0 -> 0L to Lang.str(R.string.unit_days)
+            diff < 60 * 60 * 1000L -> (diff / 60_000).coerceAtLeast(1) to Lang.str(R.string.unit_min)
+            diff < 24 * 60 * 60 * 1000L -> (diff / 3_600_000) to Lang.str(if (diff / 3_600_000 == 1L) R.string.unit_hour else R.string.unit_hours)
+            else -> Fmt.daysBetween(now, target).let { it to Lang.str(if (it == 1L) R.string.unit_day else R.string.unit_days) }
         }
         return RemoteViews(ctx.packageName, R.layout.widget_countdown).apply {
-            text(R.id.w_cd_label, (label?.name ?: "Countdown").uppercase())
+            text(R.id.w_cd_label, (label?.name ?: Lang.str(R.string.countdown)).uppercase())
             setTextColor(R.id.w_cd_label, color)
             text(R.id.w_cd_number, number.toString())
             setTextColor(R.id.w_cd_number, color)
@@ -251,7 +284,7 @@ class CountdownWidget : NoteWidgetBase() {
             setTextColor(R.id.w_cd_unit, color)
             text(R.id.w_cd_title, noteDisplayTitle(note))
             text(R.id.w_cd_date, if (target == null) "" else Fmt.dateTime(target))
-            setOnClickPendingIntent(R.id.w_cd_root, Widgets.openApp(ctx, MainActivity.ACTION_OPEN_NOTE, 60_000 + widgetId, note.id))
+            setOnClickPendingIntent(R.id.w_cd_root, Widgets.openApp(ctx, MainActivity.ACTION_OPEN_NOTE, RequestCodes.COUNTDOWN_OPEN + widgetId, note.id))
             Widgets.scaleText(ctx, widgetId, this, R.id.w_cd_label to 11f, R.id.w_cd_number to 56f, R.id.w_cd_unit to 13f, R.id.w_cd_title to 16f, R.id.w_cd_date to 12f)
         }
     }
@@ -265,21 +298,26 @@ class ListSmallWidget : DailyListWidget()
 
 /** Full checklist you can tick straight from the home screen. */
 class ListWidget : NoteWidgetBase() {
-    override val pickerTitle = "Choose a checklist"
+    override val pickerTitle: String get() = Lang.str(R.string.choose_a_checklist)
+
+    override fun afterUpdate(mgr: AppWidgetManager, widgetId: Int) =
+        mgr.notifyAppWidgetViewDataChanged(widgetId, R.id.w_list_items)
     override fun accepts(note: Note) = parseBlocks(note).any { it is CheckBlock }
 
-    override fun build(ctx: Context, widgetId: Int, note: Note, label: Label?): RemoteViews {
+    override fun build(ctx: Context, widgetId: Int, note: Note, label: Label?, room: WidgetRoom): RemoteViews {
         val color = Widgets.labelColor(ctx, label)
         val blocks = parseBlocks(note)
         val (done, total) = blocks.checkProgress() ?: (0 to 0)
         return RemoteViews(ctx.packageName, R.layout.widget_list).apply {
-            text(R.id.w_l_label, (label?.name ?: "List").uppercase())
+            text(R.id.w_l_label, (label?.name ?: Lang.str(R.string.list)).uppercase())
             setTextColor(R.id.w_l_label, color)
             text(R.id.w_l_title, noteDisplayTitle(note, blocks))
             setImageViewBitmap(R.id.w_l_ring, Widgets.ring(ctx, done, total, color, 16, 2f))
+            setContentDescription(R.id.w_l_ring, Lang.str(R.string.n_of_n_done, done, total))
+            text(R.id.w_l_locked, Lang.str(R.string.locked_note))
             text(R.id.w_l_count, "$done/$total")
             setInt(R.id.w_l_rule, "setBackgroundColor", color)
-            setOnClickPendingIntent(R.id.w_l_header, Widgets.openApp(ctx, MainActivity.ACTION_OPEN_NOTE, 62_000 + widgetId, note.id))
+            setOnClickPendingIntent(R.id.w_l_header, Widgets.openApp(ctx, MainActivity.ACTION_OPEN_NOTE, RequestCodes.LIST_OPEN + widgetId, note.id))
             Widgets.scaleText(ctx, widgetId, this, R.id.w_l_label to 11f, R.id.w_l_title to 17f, R.id.w_l_count to 12f, R.id.w_l_locked to 12f)
 
             if (note.isLocked) {
@@ -301,7 +339,7 @@ class ListWidget : NoteWidgetBase() {
                 val mutable = if (Build.VERSION.SDK_INT >= 31) PendingIntent.FLAG_MUTABLE else 0
                 setPendingIntentTemplate(
                     R.id.w_list_items,
-                    PendingIntent.getBroadcast(ctx, 63_000 + widgetId, toggle, PendingIntent.FLAG_UPDATE_CURRENT or mutable),
+                    PendingIntent.getBroadcast(ctx, RequestCodes.LIST_TICK + widgetId, toggle, PendingIntent.FLAG_UPDATE_CURRENT or mutable),
                 )
             }
         }
@@ -340,11 +378,9 @@ class ListWidgetService : RemoteViewsService() {
         override fun getViewAt(position: Int): RemoteViews {
             val item = items.getOrNull(position) ?: return RemoteViews(ctx.packageName, R.layout.widget_list_item)
             return RemoteViews(ctx.packageName, R.layout.widget_list_item).apply {
-                val text = stripMarkdown(item.text) + (if (item.qty != null) "  ×${item.qty}" else "")
+                val text = checkItemText(item)
                 if (item.checked) {
-                    val s = SpannableString(text)
-                    s.setSpan(StrikethroughSpan(), 0, s.length, Spanned.SPAN_EXCLUSIVE_EXCLUSIVE)
-                    setTextViewText(R.id.w_li_text, s)
+                    setTextViewText(R.id.w_li_text, struck(text))
                     setTextColor(R.id.w_li_text, Widgets.DONE)
                     setImageViewResource(R.id.w_li_box, R.drawable.w_check_on)
                     setInt(R.id.w_li_box, "setColorFilter", color)
@@ -355,7 +391,7 @@ class ListWidgetService : RemoteViewsService() {
                     setInt(R.id.w_li_box, "setColorFilter", Widgets.MUTED)
                 }
                 setViewPadding(R.id.w_li_root, if (item.indent > 0) (24 * ctx.resources.displayMetrics.density).toInt() else 0, 0, 0, 0)
-                setContentDescription(R.id.w_li_root, (if (item.checked) "Done: " else "Not done: ") + text)
+                setContentDescription(R.id.w_li_root, checkRowDescription(item))
                 setOnClickFillInIntent(R.id.w_li_root, Intent().putExtra(Widgets.EXTRA_CHECK_INDEX, position))
                 Widgets.scaleText(ctx, widgetId, this, R.id.w_li_text to 15f)
             }
@@ -367,15 +403,15 @@ class ListWidgetService : RemoteViewsService() {
 class NoteWidget : NoteWidgetBase() {
     override fun accepts(note: Note) = true
 
-    override fun build(ctx: Context, widgetId: Int, note: Note, label: Label?): RemoteViews {
+    override fun build(ctx: Context, widgetId: Int, note: Note, label: Label?, room: WidgetRoom): RemoteViews {
         val color = Widgets.labelColor(ctx, label)
         val blocks = parseBlocks(note)
         val remind = note.reminderAt
-        val body = if (note.isLocked) "Locked note" else
-            blocks.filterIsInstance<com.example.unutma.data.TextBlock>().joinToString("\n") { stripMarkdown(it.text) }.trim()
+        val body = if (note.isLocked) Lang.str(R.string.locked_note) else
+            blocks.filterIsInstance<TextBlock>().joinToString("\n") { stripMarkdown(it.text) }.trim()
                 .ifBlank { blocks.previewLine() }
         return RemoteViews(ctx.packageName, R.layout.widget_note).apply {
-            text(R.id.w_n_label, (label?.name ?: "Note").uppercase())
+            text(R.id.w_n_label, (label?.name ?: Lang.str(R.string.note)).uppercase())
             setTextColor(R.id.w_n_label, color)
             setInt(R.id.w_n_dot, "setColorFilter", color)
             if (remind != null) {
@@ -383,14 +419,15 @@ class NoteWidget : NoteWidgetBase() {
                 text(R.id.w_n_remind_text, Fmt.reminderShort(remind))
                 setTextColor(R.id.w_n_remind_text, color)
                 setInt(R.id.w_n_bell, "setColorFilter", color)
+                setContentDescription(R.id.w_n_bell, Lang.str(R.string.reminder))
             } else setViewVisibility(R.id.w_n_remind, View.GONE)
             text(R.id.w_n_title, noteDisplayTitle(note, blocks))
             text(R.id.w_n_body, body)
             // As many lines as fit under the label and title (about 20 dp each), so nothing spills out.
-            val lines = rowsThatFit(usedDp = 92, rowDp = 20, max = 14)
+            val lines = room.rowsThatFit(usedDp = 92, rowDp = 20, max = 14)
             setViewVisibility(R.id.w_n_body, if (lines == 0) View.GONE else View.VISIBLE)
             setInt(R.id.w_n_body, "setMaxLines", lines.coerceAtLeast(1))
-            setOnClickPendingIntent(R.id.w_n_root, Widgets.openApp(ctx, MainActivity.ACTION_OPEN_NOTE, 64_000 + widgetId, note.id))
+            setOnClickPendingIntent(R.id.w_n_root, Widgets.openApp(ctx, MainActivity.ACTION_OPEN_NOTE, RequestCodes.NOTE_OPEN + widgetId, note.id))
             Widgets.scaleText(ctx, widgetId, this, R.id.w_n_label to 11f, R.id.w_n_remind_text to 12f, R.id.w_n_title to 17f, R.id.w_n_body to 14f)
         }
     }

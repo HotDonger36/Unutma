@@ -10,12 +10,15 @@ import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.BasicTextField
+import androidx.compose.foundation.text.KeyboardActions
+import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.draw.rotate
+import androidx.compose.ui.focus.FocusRequester
 import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Size
@@ -24,18 +27,26 @@ import androidx.compose.ui.graphics.SolidColor
 import androidx.compose.ui.graphics.StrokeCap
 import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.graphics.vector.ImageVector
+import androidx.compose.ui.platform.LocalSoftwareKeyboardController
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.TextStyle
+import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.input.ImeAction
+import androidx.compose.ui.text.input.KeyboardCapitalization
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.DpOffset
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.window.Dialog
+import com.example.unutma.R
 import com.example.unutma.ui.theme.C
 import com.example.unutma.ui.theme.LABEL_COLOURS
 import com.example.unutma.ui.theme.Ty
+import com.example.unutma.ui.theme.labelColor
+import com.example.unutma.util.Lang
+import kotlinx.coroutines.delay
 
 @Composable
 fun Dot(color: Color, size: Dp = 6.dp, modifier: Modifier = Modifier) {
@@ -46,7 +57,7 @@ fun Dot(color: Color, size: Dp = 6.dp, modifier: Modifier = Modifier) {
 @Composable
 fun ProgressRing(done: Int, total: Int, color: Color, size: Dp = 14.dp, stroke: Dp = 2.dp, modifier: Modifier = Modifier) {
     val track = C.track
-    Canvas(modifier.size(size).semantics { contentDescription = "$done of $total done" }) {
+    Canvas(modifier.size(size).semantics { contentDescription = Lang.str(R.string.n_of_n_done, done, total) }) {
         val w = stroke.toPx()
         val inset = w / 2f + (this.size.minDimension * 0.07f)
         val arcSize = Size(this.size.width - inset * 2, this.size.height - inset * 2)
@@ -80,7 +91,7 @@ fun SectionHeader(
     onToggle: (() -> Unit)? = null,
 ) {
     val tap = if (onToggle != null) Modifier.clickable(
-        onClickLabel = if (collapsed) "Show notes" else "Hide notes", onClick = onToggle,
+        onClickLabel = if (collapsed) Lang.str(R.string.show_notes) else Lang.str(R.string.hide_notes), onClick = onToggle,
     ) else Modifier
     Column(modifier.fillMaxWidth().then(tap)) {
         Row(Modifier.fillMaxWidth().padding(top = 4.dp, bottom = 6.dp), verticalAlignment = Alignment.CenterVertically) {
@@ -203,7 +214,7 @@ fun <T> Segmented(options: List<Pair<T, String>>, selected: T, onSelect: (T) -> 
                     .clickable(role = Role.RadioButton) { onSelect(value) },
                 contentAlignment = Alignment.Center,
             ) {
-                Text(label, style = Ty.tab.copy(fontWeight = if (sel) androidx.compose.ui.text.font.FontWeight.Medium else null), color = if (sel) C.fg else C.muted)
+                Text(label, style = Ty.tab.copy(fontWeight = if (sel) FontWeight.Medium else null), color = if (sel) C.fg else C.muted)
             }
         }
     }
@@ -311,8 +322,8 @@ fun UField(
     style: TextStyle = Ty.row,
     singleLine: Boolean = true,
     fieldModifier: Modifier = Modifier,
-    keyboardOptions: androidx.compose.foundation.text.KeyboardOptions = androidx.compose.foundation.text.KeyboardOptions.Default,
-    keyboardActions: androidx.compose.foundation.text.KeyboardActions = androidx.compose.foundation.text.KeyboardActions.Default,
+    keyboardOptions: KeyboardOptions = KeyboardOptions.Default,
+    keyboardActions: KeyboardActions = KeyboardActions.Default,
 ) {
     Box(modifier) {
         if (value.isEmpty()) Text(placeholder, style = style, color = C.faint)
@@ -334,13 +345,13 @@ fun UField(
  * (a short wait lets a dialog's window get ready first).
  */
 @Composable
-fun rememberAutoFocus(enabled: Boolean = true): androidx.compose.ui.focus.FocusRequester {
-    val fr = remember { androidx.compose.ui.focus.FocusRequester() }
-    val keyboard = androidx.compose.ui.platform.LocalSoftwareKeyboardController.current
+fun rememberAutoFocus(enabled: Boolean = true): FocusRequester {
+    val fr = remember { FocusRequester() }
+    val keyboard = LocalSoftwareKeyboardController.current
     LaunchedEffect(enabled) {
         if (!enabled) return@LaunchedEffect
         repeat(6) {
-            kotlinx.coroutines.delay(60)
+            delay(60)
             try { fr.requestFocus(); keyboard?.show(); return@LaunchedEffect } catch (_: Exception) {}
         }
     }
@@ -356,16 +367,16 @@ fun NewLabelForm(defaultColor: String, onCreate: (name: String, color: String) -
     fun create() { if (name.isNotBlank()) onCreate(name.trim(), color) }
     Column(Modifier.padding(horizontal = 20.dp), verticalArrangement = Arrangement.spacedBy(14.dp)) {
         Row(verticalAlignment = Alignment.CenterVertically) {
-            Dot(com.example.unutma.ui.theme.labelColor(color), 8.dp)
+            Dot(labelColor(color), 8.dp)
             Spacer(Modifier.width(12.dp))
             UField(
-                name, { name = it.take(24) }, "Label name, e.g. Personal", Modifier.weight(1f),
+                name, { name = it.take(24) }, Lang.str(R.string.label_name_e_g_personal), Modifier.weight(1f),
                 fieldModifier = Modifier.focusRequester(fr),
-                keyboardOptions = androidx.compose.foundation.text.KeyboardOptions(
-                    capitalization = androidx.compose.ui.text.input.KeyboardCapitalization.Sentences,
-                    imeAction = androidx.compose.ui.text.input.ImeAction.Done,
+                keyboardOptions = KeyboardOptions(
+                    capitalization = KeyboardCapitalization.Sentences,
+                    imeAction = ImeAction.Done,
                 ),
-                keyboardActions = androidx.compose.foundation.text.KeyboardActions(onDone = { create() }),
+                keyboardActions = KeyboardActions(onDone = { create() }),
             )
         }
         HDivider()
@@ -373,8 +384,8 @@ fun NewLabelForm(defaultColor: String, onCreate: (name: String, color: String) -
     }
     Spacer(Modifier.height(8.dp))
     Row(Modifier.fillMaxWidth().padding(horizontal = 8.dp), horizontalArrangement = Arrangement.End) {
-        TextButtonU("Cancel", onCancel, color = C.muted)
-        TextButtonU("Create", { create() }, enabled = name.isNotBlank())
+        TextButtonU(Lang.str(R.string.cancel), onCancel, color = C.muted)
+        TextButtonU(Lang.str(R.string.create), { create() }, enabled = name.isNotBlank())
     }
 }
 
@@ -391,7 +402,7 @@ fun SwatchRow(keys: List<String>, selected: String, onSelect: (String) -> Unit, 
                     .clip(CircleShape)
                     .then(if (sel) Modifier.border(1.dp, C.fg, CircleShape) else Modifier)
                     .clickable(role = Role.RadioButton) { onSelect(key) }
-                    .semantics { contentDescription = sw.name },
+                    .semantics { contentDescription = Lang.str(sw.name) },
                 contentAlignment = Alignment.Center,
             ) {
                 Box(Modifier.size(20.dp).clip(CircleShape).background(sw.on(isDark)))

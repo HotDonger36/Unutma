@@ -1,24 +1,26 @@
 package com.example.unutma.ui.theme
 
+import androidx.annotation.StringRes
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.Immutable
 import androidx.compose.runtime.staticCompositionLocalOf
 import androidx.compose.ui.graphics.Color
+import com.example.unutma.R
 
 /** A label / accent colour, with a deeper shade so it stays readable on white. */
-data class Swatch(val key: String, val name: String, val dark: Color, val light: Color) {
+data class Swatch(val key: String, @StringRes val name: Int, val dark: Color, val light: Color) {
     fun on(isDark: Boolean) = if (isDark) dark else light
 }
 
 val LABEL_COLOURS: List<Swatch> = listOf(
-    Swatch("PURPLE", "Purple", Color(0xFFA98BFF), Color(0xFF6B4FD8)),
-    Swatch("AMBER", "Amber", Color(0xFFF2B84B), Color(0xFF9A6400)),
-    Swatch("GREEN", "Green", Color(0xFF6DD3A0), Color(0xFF1C7F51)),
-    Swatch("BLUE", "Blue", Color(0xFF6CB4FF), Color(0xFF1F67C2)),
-    Swatch("CORAL", "Coral", Color(0xFFFF8C7A), Color(0xFFBC3F2B)),
-    Swatch("PINK", "Pink", Color(0xFFF28BBD), Color(0xFFB2326C)),
-    Swatch("TEAL", "Teal", Color(0xFF5FD0D0), Color(0xFF0F7A7A)),
-    Swatch("GREY", "Grey", Color(0xFFA8A8A8), Color(0xFF626262)),
+    Swatch("PURPLE", R.string.colour_purple, Color(0xFFA98BFF), Color(0xFF6B4FD8)),
+    Swatch("AMBER", R.string.colour_amber, Color(0xFFF2B84B), Color(0xFF9A6400)),
+    Swatch("GREEN", R.string.colour_green, Color(0xFF6DD3A0), Color(0xFF1C7F51)),
+    Swatch("BLUE", R.string.colour_blue, Color(0xFF6CB4FF), Color(0xFF1F67C2)),
+    Swatch("CORAL", R.string.colour_coral, Color(0xFFFF8C7A), Color(0xFFBC3F2B)),
+    Swatch("PINK", R.string.colour_pink, Color(0xFFF28BBD), Color(0xFFB2326C)),
+    Swatch("TEAL", R.string.colour_teal, Color(0xFF5FD0D0), Color(0xFF0F7A7A)),
+    Swatch("GREY", R.string.colour_grey, Color(0xFFA8A8A8), Color(0xFF626262)),
 )
 
 /** Accent colours offered in Settings (the first six label colours). */

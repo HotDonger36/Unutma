@@ -15,6 +15,7 @@ import com.example.unutma.data.CheckBlock
 import com.example.unutma.data.ImageBlock
 import com.example.unutma.data.TextBlock
 import com.example.unutma.data.isBlank
+import com.example.unutma.data.mediaPath
 import com.example.unutma.data.serializeBlocks
 
 /** One row in the editor: a block plus, for text and checkbox rows, its live text field value. */
@@ -37,6 +38,12 @@ private data class Snap(val title: String, val blocks: List<Block>)
 @Stable
 class EditorState(note: Note, blocks: List<Block>) {
     var note by mutableStateOf(note)            // the saved note's other fields (label, reminder…)
+    /**
+     * The note as the database had it when this editor last loaded or saved it (body unencrypted).
+     * Saving compares against it, so only what you changed here is written and changes made
+     * elsewhere meanwhile (a reminder firing, a widget tick) are kept. See [mergeEdits].
+     */
+    var base: Note = note
     var title by mutableStateOf(TextFieldValue(note.title))
     val items = mutableStateListOf<EItem>()
     var focusedId by mutableStateOf<Long?>(null)
@@ -65,6 +72,41 @@ class EditorState(note: Note, blocks: List<Block>) {
         items.addAll(blocks.ifEmpty { listOf(TextBlock()) }.map { EItem(it) })
         normalize()
         history += snap(); historySize = 1
+        // In the editor's own form (trimmed title, re-serialized body), so an untouched note compares equal.
+        base = toNote()
+    }
+
+    /** True while there are edits that haven't been saved yet. */
+    val hasUnsavedEdits get() = version != savedVersion
+
+    /**
+     * Shows a change made outside the editor while it is open (a tick from a widget or the pinned
+     * notification, the midnight reset). Only used when there are no unsaved edits here. Rows keep
+     * their ids when the note has the same shape, so the cursor and keyboard stay where they are.
+     * It is not a step of your own, so it doesn't count as an edit and isn't saved again.
+     */
+    fun applyOutside(blocks: List<Block>) {
+        val incoming = blocks.ifEmpty { listOf(TextBlock()) }.toMutableList()
+        if (incoming.last() is ImageBlock || incoming.last() is AudioBlock) incoming += TextBlock()
+        val sameShape = incoming.size == items.size && incoming.indices.all { incoming[it]::class == items[it].block::class }
+        if (sameShape) {
+            for (i in incoming.indices) {
+                val old = items[i]
+                val nb = when (val b = incoming[i]) {
+                    is TextBlock -> b.copy(id = old.id)
+                    is CheckBlock -> b.copy(id = old.id)
+                    is ImageBlock -> b.copy(id = old.id)
+                    is AudioBlock -> b.copy(id = old.id)
+                }
+                val text = textOf(nb)
+                val tfv = if (text == old.tfv.text) old.tfv else TextFieldValue(text, TextRange(text.length))
+                if (nb != old.block || tfv != old.tfv) items[i] = EItem(nb, tfv)
+            }
+        } else {
+            items.clear()
+            items.addAll(incoming.map { EItem(it) })
+        }
+        if (history.isNotEmpty()) history[index] = snap()
     }
 
     // ─── Reading out ─────────────────────────────────────────────────────────
@@ -338,9 +380,7 @@ class EditorState(note: Note, blocks: List<Block>) {
     }
 
     /** Paths of every picture and voice clip, for tidying up files that are no longer used. */
-    fun mediaPaths(): List<String> = items.mapNotNull {
-        when (val b = it.block) { is ImageBlock -> b.path; is AudioBlock -> b.path; else -> null }
-    }
+    fun mediaPaths(): List<String> = items.mapNotNull { it.block.mediaPath }
 
     /** Toolbar checkbox: turns the current line into a checkbox (or a checkbox back into text). */
     fun toggleChecklistAtFocus() {

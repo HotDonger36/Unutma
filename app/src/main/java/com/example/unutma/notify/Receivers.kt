@@ -4,13 +4,20 @@ import android.content.BroadcastReceiver
 import android.content.Context
 import android.content.Intent
 import com.example.unutma.data.Repo
+import com.example.unutma.util.logWarn
 import kotlinx.coroutines.launch
 
 /** Runs [block] off the main thread and keeps the receiver alive until it finishes. */
 private fun BroadcastReceiver.work(block: suspend () -> Unit) {
     val pending = goAsync()
     Repo.scope.launch {
-        try { block() } catch (_: Exception) {} finally { pending.finish() }
+        try {
+            block()
+        } catch (e: Exception) {
+            logWarn("A notification or alarm action failed", e)
+        } finally {
+            pending.finish()
+        }
     }
 }
 
@@ -44,8 +51,7 @@ class AlarmReceiver : BroadcastReceiver() {
         val label = note.labelId?.let { lid -> Repo.labels(ctx).all().firstOrNull { it.id == lid } }
         Notifier.showReminder(ctx, note, label?.color)
         // Nagging reminders come back every N minutes until "Done" is tapped.
-        val next = if (note.nagMinutes > 0) now + note.nagMinutes * 60_000L else null
-        Repo.save(ctx, note.copy(reminderAt = next), touch = false)
+        Repo.reminderFired(ctx, id, now)
     }
 }
 
@@ -68,10 +74,7 @@ class PinReceiver : BroadcastReceiver() {
                     Notifier.syncPin(ctx, n, label?.color)
                 }
             }
-            ACTION_UNPIN -> work {
-                val n = Repo.notes(ctx).get(id) ?: return@work
-                Repo.save(ctx, n.copy(pinnedToBar = false), touch = false)
-            }
+            ACTION_UNPIN -> work { Repo.unpinFromBar(ctx, id) }
             // A checkbox tapped in the notification. Saving re-posts the notification with the new tick.
             ACTION_TOGGLE -> work {
                 val index = intent.getIntExtra(Notifier.EXTRA_CHECK_INDEX, -1)
@@ -87,8 +90,7 @@ class BootReceiver : BroadcastReceiver() {
         val ctx = context.applicationContext
         when (intent.action) {
             Intent.ACTION_BOOT_COMPLETED, Intent.ACTION_MY_PACKAGE_REPLACED,
-            Intent.ACTION_TIME_CHANGED, Intent.ACTION_TIMEZONE_CHANGED,
-            "android.intent.action.LOCKED_BOOT_COMPLETED" -> work { restoreAll(ctx) }
+            Intent.ACTION_TIME_CHANGED, Intent.ACTION_TIMEZONE_CHANGED -> work { restoreAll(ctx) }
         }
     }
 
@@ -103,8 +105,7 @@ class BootReceiver : BroadcastReceiver() {
                 if (at != null && at <= now) {
                     // Missed while the phone was off: remind now.
                     Notifier.showReminder(ctx, n, labels.firstOrNull { it.id == n.labelId }?.color)
-                    val next = if (n.nagMinutes > 0) now + n.nagMinutes * 60_000L else null
-                    Repo.save(ctx, n.copy(reminderAt = next), touch = false)
+                    Repo.reminderFired(ctx, n.id, now)
                 } else {
                     Alarms.syncNote(ctx, n)
                 }

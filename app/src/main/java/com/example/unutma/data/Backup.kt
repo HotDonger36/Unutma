@@ -4,11 +4,17 @@ import android.content.Context
 import android.net.Uri
 import com.example.unutma.Label
 import com.example.unutma.Note
+import com.example.unutma.R
+import com.example.unutma.media.AppFiles
+import com.example.unutma.util.Lang
+import com.example.unutma.widget.Widgets
 import org.json.JSONArray
 import org.json.JSONObject
 import java.io.File
 import java.io.OutputStream
-import java.util.UUID
+import java.text.SimpleDateFormat
+import java.util.Date
+import java.util.Locale
 import java.util.zip.ZipEntry
 import java.util.zip.ZipInputStream
 import java.util.zip.ZipOutputStream
@@ -32,13 +38,10 @@ object Backup {
 
     data class Result(val notes: Int, val skipped: Int, val labels: Int, val lockedLeftOut: Int)
 
-    /** Settings that belong to one phone (which note each widget shows) aren't moved. */
-    private fun movable(key: String) = (!key.startsWith("widget_") || key == "widget_text_size") && key != "notif_sound_uri"
-
     // ─── Backing up ──────────────────────────────────────────────────────────
 
     /** "Unutma-backup-2026-11-06.zip" */
-    fun fileName(): String = "Unutma-backup-" + java.text.SimpleDateFormat("yyyy-MM-dd", java.util.Locale.UK).format(java.util.Date()) + ".zip"
+    fun fileName(): String = "Unutma-backup-" + SimpleDateFormat("yyyy-MM-dd", Locale.UK).format(Date()) + ".zip"
 
     /**
      * Writes the backup to [out]. Call it right after the fingerprint check when there are locked
@@ -63,14 +66,14 @@ object Backup {
                     else -> b
                 }
             }
-            if (blocks.any { it is ImageBlock || it is AudioBlock }) desc = serializeBlocks(blocks)
+            if (blocks.any { it.mediaPath != null }) desc = serializeBlocks(blocks)
             notesJson.put(noteJson(n.copy(description = desc)))
         }
         val labelsJson = JSONArray()
         for (l in labels) labelsJson.put(JSONObject().put("id", l.id).put("name", l.name).put("color", l.color).put("position", l.position))
         val prefsJson = JSONObject()
         for ((k, v) in Prefs.get(ctx).all()) {
-            if (!movable(k) || v == null) continue
+            if (!BackupPrefs.movable(k) || v == null) continue
             prefsJson.put(k, when (v) {
                 is Boolean -> JSONObject().put("t", "b").put("v", v)
                 is Int -> JSONObject().put("t", "i").put("v", v)
@@ -137,9 +140,9 @@ object Backup {
                     }
                 }
             }
-        } ?: throw IllegalArgumentException("Couldn't open that file.")
-        val root = JSONObject(json ?: throw IllegalArgumentException("That isn't an Unutma backup."))
-        if (root.optString("format") != FORMAT) throw IllegalArgumentException("That isn't an Unutma backup.")
+        } ?: throw IllegalArgumentException(Lang.str(R.string.couldnt_open_that_file))
+        val root = JSONObject(json ?: throw IllegalArgumentException(Lang.str(R.string.that_isnt_an_unutma_backup)))
+        if (root.optString("format") != FORMAT) throw IllegalArgumentException(Lang.str(R.string.that_isnt_an_unutma_backup))
 
         // Labels: reuse one with the same name, otherwise add it.
         val existingLabels = Repo.labels(ctx).all().toMutableList()
@@ -151,9 +154,9 @@ object Backup {
             val name = o.optString("name")
             val found = existingLabels.firstOrNull { it.name.equals(name, ignoreCase = true) }
             labelMap[o.optInt("id")] = found?.id ?: run {
-                val pos = (existingLabels.maxOfOrNull { it.position } ?: -1) + 1
-                val id = Repo.labels(ctx).insert(Label(name = name, color = o.optString("color", "PURPLE"), position = pos)).toInt()
-                existingLabels += Label(id, name, o.optString("color", "PURPLE"), pos)
+                val color = o.optString("color", "PURPLE")
+                val id = Repo.addLabel(ctx, name, color)
+                existingLabels += Label(id = id, name = name, color = color)
                 labelsAdded++
                 id
             }
@@ -162,7 +165,8 @@ object Backup {
         // Notes: add the ones that aren't already here.
         val have = Repo.notes(ctx).all().associateBy { it.title to it.createdAt }
         val noteMap = HashMap<Int, Int>()
-        var added = 0; var skipped = 0
+        val added = HashSet<Int>()
+        var skipped = 0
         val notesJson = root.optJSONArray("notes") ?: JSONArray()
         for (i in 0 until notesJson.length()) {
             val o = notesJson.getJSONObject(i)
@@ -173,65 +177,50 @@ object Backup {
             val type = o.optString("type", "TEXT")
             var desc = o.optString("description")
             val blocks = parseBlocks(desc, type)
-            if (blocks.any { it is ImageBlock || it is AudioBlock }) {
+            if (blocks.any { it.mediaPath != null }) {
                 desc = serializeBlocks(blocks.map { b ->
                     when (b) {
-                        is ImageBlock -> b.copy(path = copyIn(ctx, tmp, b.path, "images"))
-                        is AudioBlock -> b.copy(path = copyIn(ctx, tmp, b.path, "audio"))
+                        is ImageBlock -> b.copy(path = copyIn(ctx, tmp, b.path, AppFiles.IMAGES))
+                        is AudioBlock -> b.copy(path = copyIn(ctx, tmp, b.path, AppFiles.AUDIO))
                         else -> b
                     }
                 })
             }
-            val n = Note(
+            // Added once, with its original dates (so "Newest first" and the duplicate check still work).
+            val saved = Repo.importNote(ctx, Note(
                 title = title, description = desc, type = type, color = o.optString("color"),
                 isPinned = o.optBoolean("isPinned"), isArchived = o.optBoolean("isArchived"),
                 labelId = o.longOrNull("labelId")?.toInt()?.let { labelMap[it] },
+                createdAt = created, updatedAt = o.optLong("updatedAt", created),
                 reminderAt = o.longOrNull("reminderAt"), nagMinutes = o.optInt("nagMinutes"),
                 countdownAt = o.longOrNull("countdownAt"), expiresAt = o.longOrNull("expiresAt"),
                 deletedAt = o.longOrNull("deletedAt"), resetMode = o.optString("resetMode"),
                 lastResetAt = o.optLong("lastResetAt"), pinnedToBar = o.optBoolean("pinnedToBar"),
                 isLocked = o.optBoolean("isLocked"),
-            )
-            val saved = Repo.save(ctx, n)
-            // Keep the original dates (so "Newest first" and duplicate checks still work).
-            Repo.save(ctx, saved.copy(createdAt = created, updatedAt = o.optLong("updatedAt", created)), touch = false)
+            ))
             noteMap[oldId] = saved.id
-            added++
+            added += saved.id
         }
 
-        restorePrefs(ctx, root.optJSONObject("prefs") ?: JSONObject(), noteMap, labelMap)
+        restorePrefs(ctx, root.optJSONObject("prefs") ?: JSONObject(), noteMap, labelMap, added)
         Repo.sealLockedNotes(ctx) // locked notes get locked again with this phone's key
         tmp.deleteRecursively()
-        com.example.unutma.widget.Widgets.refreshAll(ctx)
-        return Result(added, skipped, labelsAdded, 0)
+        Widgets.refreshAll(ctx)
+        return Result(added.size, skipped, labelsAdded, 0)
     }
 
     /** Copies a picture or voice note out of the backup into the app's own folder; returns its new path. */
     private fun copyIn(ctx: Context, tmp: File, zipPath: String, dir: String): String {
         val src = File(tmp, File(zipPath).name)
-        if (!src.exists()) return zipPath
-        val ext = src.extension.ifBlank { if (dir == "audio") "m4a" else "jpg" }
-        val dest = File(File(ctx.filesDir, dir).apply { mkdirs() }, UUID.randomUUID().toString() + "." + ext)
-        src.copyTo(dest, overwrite = true)
-        return dest.absolutePath
+        return if (src.exists()) AppFiles.copyIn(ctx, src, dir).absolutePath else zipPath
     }
 
-    /**
-     * Settings come along; ones tied to a note or label follow it to its new number here. A note's
-     * routine progress only fills in where this phone has none yet.
-     */
-    private fun restorePrefs(ctx: Context, prefs: JSONObject, noteMap: Map<Int, Int>, labelMap: Map<Int, Int>) {
-        val p = Prefs.get(ctx)
-        val current = p.all()
-        fun section(k: String): String? = when {
-            k == "none" -> k
-            k.startsWith("l") -> k.drop(1).toIntOrNull()?.let { labelMap[it] }?.let { "l$it" }
-            else -> null
-        }
-        val out = HashMap<String, Any>()
+    /** Settings come along; ones tied to a note or label follow it to its new id here (see [BackupPrefs]). */
+    private fun restorePrefs(ctx: Context, prefs: JSONObject, noteMap: Map<Int, Int>, labelMap: Map<Int, Int>, added: Set<Int>) {
+        val backup = HashMap<String, Any>()
         for (key in prefs.keys()) {
-            val o = prefs.getJSONObject(key)
-            var value: Any = when (o.optString("t")) {
+            val o = prefs.optJSONObject(key) ?: continue
+            backup[key] = when (o.optString("t")) {
                 "b" -> o.optBoolean("v")
                 "i" -> o.optInt("v")
                 "l" -> o.optLong("v")
@@ -239,25 +228,8 @@ object Backup {
                 "set" -> o.optJSONArray("v")?.let { a -> (0 until a.length()).map { a.getString(it) }.toSet() } ?: emptySet<String>()
                 else -> o.optString("v")
             }
-            var k = key
-            // Keys that name a note.
-            val perNote = listOf("progress_", "ticks_", "best_streak_", "done_days_").firstOrNull { key.startsWith(it) }
-            if (perNote != null) {
-                val newId = key.removePrefix(perNote).toIntOrNull()?.let { noteMap[it] } ?: continue
-                k = perNote + newId
-                if (current.containsKey(k)) continue
-            }
-            when {
-                key.startsWith("note_order_") -> {
-                    k = "note_order_" + (section(key.removePrefix("note_order_")) ?: continue)
-                    value = value.toString().split(',').mapNotNull { it.toIntOrNull()?.let { id -> noteMap[id] } }.joinToString(",")
-                }
-                key == "collapsed_sections" -> value = (value as? Set<*>)?.mapNotNull { section(it.toString()) }?.toSet() ?: continue
-                key.startsWith("event_note_") -> value = value.toString().toIntOrNull()?.let { noteMap[it] }?.toString() ?: continue
-                key == "widget_label" || key.startsWith("widget_label_") -> continue
-            }
-            out[k] = value
         }
-        p.putAll(out)
+        val p = Prefs.get(ctx)
+        p.putAll(BackupPrefs.remap(backup, p.all(), noteMap, labelMap, added))
     }
 }

@@ -88,7 +88,6 @@
                 android:layout_height="wrap_content"
                 android:layout_marginTop="4dp"
                 android:fontFamily="@font/geist_mono_regular"
-                android:text="M"
                 android:textColor="#6B6B6B"
                 android:textSize="9sp" />
         </LinearLayout>
@@ -111,7 +110,6 @@
                 android:layout_height="wrap_content"
                 android:layout_marginTop="4dp"
                 android:fontFamily="@font/geist_mono_regular"
-                android:text="T"
                 android:textColor="#6B6B6B"
                 android:textSize="9sp" />
         </LinearLayout>
@@ -134,7 +132,6 @@
                 android:layout_height="wrap_content"
                 android:layout_marginTop="4dp"
                 android:fontFamily="@font/geist_mono_regular"
-                android:text="W"
                 android:textColor="#6B6B6B"
                 android:textSize="9sp" />
         </LinearLayout>
@@ -157,7 +154,6 @@
                 android:layout_height="wrap_content"
                 android:layout_marginTop="4dp"
                 android:fontFamily="@font/geist_mono_regular"
-                android:text="T"
                 android:textColor="#6B6B6B"
                 android:textSize="9sp" />
         </LinearLayout>
@@ -180,7 +176,6 @@
                 android:layout_height="wrap_content"
                 android:layout_marginTop="4dp"
                 android:fontFamily="@font/geist_mono_regular"
-                android:text="F"
                 android:textColor="#6B6B6B"
                 android:textSize="9sp" />
         </LinearLayout>
@@ -203,7 +198,6 @@
                 android:layout_height="wrap_content"
                 android:layout_marginTop="4dp"
                 android:fontFamily="@font/geist_mono_regular"
-                android:text="S"
                 android:textColor="#6B6B6B"
                 android:textSize="9sp" />
         </LinearLayout>
@@ -226,7 +220,6 @@
                 android:layout_height="wrap_content"
                 android:layout_marginTop="4dp"
                 android:fontFamily="@font/geist_mono_regular"
-                android:text="S"
                 android:textColor="#6B6B6B"
                 android:textSize="9sp" />
         </LinearLayout>

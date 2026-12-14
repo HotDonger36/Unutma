@@ -9,6 +9,8 @@ import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.combinedClickable
+import androidx.compose.foundation.gestures.detectDragGestures
+import androidx.compose.foundation.gestures.detectDragGesturesAfterLongPress
 import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.layout.*
@@ -17,6 +19,7 @@ import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.material3.Icon
+import androidx.compose.material3.Text
 import androidx.compose.runtime.*
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.ui.Alignment
@@ -25,72 +28,42 @@ import androidx.compose.ui.draw.clip
 import androidx.compose.ui.focus.FocusRequester
 import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.graphicsLayer
+import androidx.compose.ui.graphics.vector.ImageVector
+import androidx.compose.ui.hapticfeedback.HapticFeedbackType
+import androidx.compose.ui.input.pointer.pointerInput
+import androidx.compose.ui.layout.onSizeChanged
+import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.platform.LocalHapticFeedback
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.onLongClick
 import androidx.compose.ui.semantics.semantics
-import androidx.compose.foundation.gestures.detectDragGestures
-import androidx.compose.foundation.gestures.detectDragGesturesAfterLongPress
-import androidx.compose.ui.graphics.graphicsLayer
-import androidx.compose.ui.input.pointer.pointerInput
-import androidx.compose.ui.layout.onSizeChanged
-import androidx.compose.ui.zIndex
-import androidx.compose.ui.platform.LocalDensity
-import androidx.compose.ui.platform.LocalHapticFeedback
-import androidx.compose.ui.hapticfeedback.HapticFeedbackType
+import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.DpOffset
-import androidx.compose.ui.platform.LocalContext
-import com.example.unutma.data.Prefs
-import com.example.unutma.data.Routines
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.zIndex
 import com.example.unutma.Label
 import com.example.unutma.NOTE_TYPE_LIST
 import com.example.unutma.NOTE_TYPE_TEXT
 import com.example.unutma.Note
-import com.example.unutma.RESET_DAILY
-import com.example.unutma.RESET_WEEKLY
-import com.example.unutma.data.Block
+import com.example.unutma.R
+import com.example.unutma.data.Prefs
+import com.example.unutma.data.Routines
 import com.example.unutma.data.SortOrder
-import com.example.unutma.data.checkProgress
-import com.example.unutma.data.hasAudio
-import com.example.unutma.data.hasChecks
-import com.example.unutma.data.hasImage
-import com.example.unutma.data.hasText
-import com.example.unutma.data.noteDisplayTitle
-import com.example.unutma.data.parseBlocks
-import com.example.unutma.data.plainText
-import com.example.unutma.data.previewLine
 import com.example.unutma.ui.theme.C
 import com.example.unutma.ui.theme.Ty
 import com.example.unutma.ui.theme.labelColor
 import com.example.unutma.util.Fmt
-
-/** A note with its parsed body, so the list does not re-parse on every frame. */
-class NoteRow(val note: Note, val blocks: List<Block>) {
-    val title = noteDisplayTitle(note, blocks)
-    val preview = blocks.previewLine()
-    val progress = blocks.checkProgress()
-    val search: String by lazy { (note.title + "\n" + blocks.plainText()).lowercase() }
-    /** The next date this note cares about, for "Coming up first". */
-    val nextDate: Long? = listOfNotNull(note.reminderAt, note.countdownAt, note.expiresAt).minOrNull()
-}
-
-private enum class Filter(val label: String, val test: (NoteRow) -> Boolean) {
-    LISTS("Checklists", { it.blocks.hasChecks() }),
-    TEXT("Text", { it.blocks.hasText() }),
-    REMINDERS("Reminders", { it.note.reminderAt != null }),
-    DATES("Dates", { it.note.countdownAt != null || it.note.expiresAt != null }),
-    IMAGES("Images", { it.blocks.hasImage() }),
-    VOICE("Voice", { it.blocks.hasAudio() }),
-    BAR("In notification bar", { it.note.pinnedToBar }),
-    LOCKED("Locked", { it.note.isLocked }),
-}
+import com.example.unutma.util.Lang
+import kotlin.math.abs
 
 @OptIn(ExperimentalFoundationApi::class)
 @Composable
 fun NotesScreen(
-    notes: List<Note>,
+    rows: List<NoteRow>,
     labels: List<Label>,
     sortOrder: SortOrder,
     onOpen: (Note) -> Unit,
@@ -112,19 +85,19 @@ fun NotesScreen(
     /** Label tabs dragged into a new order. */
     onReorderLabels: (List<Label>) -> Unit = {},
 ) {
-    val rows = remember(notes) { notes.map { NoteRow(it, parseBlocks(it)) } }
-    var tab by rememberSaveable { mutableStateOf<Int?>(null) }     // null = All
+    // The label tab picked (null = All); if that label is deleted, back to All.
+    var pickedTab by rememberSaveable { mutableStateOf<Int?>(null) }
+    val tab = pickedTab?.takeIf { id -> labels.any { it.id == id } }
     var menuOpen by remember { mutableStateOf(false) }
     var searching by rememberSaveable { mutableStateOf(false) }
     var query by rememberSaveable { mutableStateOf("") }
-    var filters by remember { mutableStateOf(setOf<Filter>()) }
+    var filters by remember { mutableStateOf(setOf<NoteFilter>()) }
     var selection by remember { mutableStateOf(setOf<Int>()) }
     var selecting by remember { mutableStateOf(false) }
     var fabOpen by remember { mutableStateOf(false) }
     var labelDialog by remember { mutableStateOf(false) }
     var confirmDelete by remember { mutableStateOf(false) }
 
-    if (tab != null && labels.none { it.id == tab }) tab = null
     val inSelection = selecting || selection.isNotEmpty()
 
     BackHandler(enabled = inSelection || searching || fabOpen) {
@@ -137,12 +110,7 @@ fun NotesScreen(
 
     // Filter + search
     val q = query.trim().lowercase()
-    val visible = rows.filter { r ->
-        (tab == null || r.note.labelId == tab) &&
-            (q.isEmpty() || (if (r.note.isLocked) r.note.title.lowercase().contains(q) else r.search.contains(q)) ||
-                labels.firstOrNull { it.id == r.note.labelId }?.name?.lowercase()?.contains(q) == true) &&
-            filters.all { f -> f.test(r) }
-    }
+    val visible = remember(rows, labels, tab, q, filters) { visibleRows(rows, labels, tab, q, filters) }
 
     // Your own order (hold a note and drag it): kept per section in Prefs, used with the "My order" sort.
     val prefs = Prefs.get(LocalContext.current)
@@ -159,38 +127,8 @@ fun NotesScreen(
         else if (sortOrder == SortOrder.CUSTOM) customOrders.getOrPut(key) { prefs.noteOrder(key) }.takeIf { it.isNotEmpty() }
         else null
 
-    fun sorted(list: List<NoteRow>, key: String): List<NoteRow> {
-        orderFor(key)?.let { order ->
-            // Notes not in your order yet (new ones) go on top, newest first.
-            val idx = order.withIndex().associate { it.value to it.index }
-            // Pinned notes always stay above the others, in your order within each group.
-            return list.sortedWith(compareBy<NoteRow> { idx[it.note.id] ?: -1 }.thenByDescending { it.note.updatedAt })
-                .sortedByDescending { it.note.isPinned }
-        }
-        val bySort = when (sortOrder) {
-            SortOrder.CUSTOM -> list.sortedWith(compareByDescending<NoteRow> { it.note.updatedAt }.thenByDescending { it.note.id })
-            SortOrder.NEWEST -> list.sortedWith(compareByDescending<NoteRow> { it.note.updatedAt }.thenByDescending { it.note.id })
-            SortOrder.OLDEST -> list.sortedWith(compareBy<NoteRow> { it.note.updatedAt }.thenBy { it.note.id })
-            SortOrder.TITLE_AZ -> list.sortedBy { it.title.lowercase() }
-            SortOrder.TITLE_ZA -> list.sortedByDescending { it.title.lowercase() }
-            SortOrder.UPCOMING -> list.sortedWith(compareBy<NoteRow> { it.nextDate ?: Long.MAX_VALUE }.thenByDescending { it.note.updatedAt })
-        }
-        return bySort.sortedByDescending { it.note.isPinned } // stable: pinned first, order kept
-    }
-
     // Notes without a label first, then one coloured section per label.
-    data class Section(val key: String, val title: String, val color: Color, val labelId: Int?, val rows: List<NoteRow>)
-    val sections = buildList {
-        if (tab == null) {
-            val r = visible.filter { n -> n.note.labelId == null || labels.none { it.id == n.note.labelId } }
-            if (r.isNotEmpty()) add(Section("none", if (labels.isEmpty()) "Notes" else "No label", C.muted, null, sorted(r, "none")))
-        }
-        for (l in labels) {
-            if (tab != null && tab != l.id) continue
-            val r = visible.filter { it.note.labelId == l.id }
-            if (r.isNotEmpty()) add(Section("l${l.id}", l.name, labelColor(l.color), l.id, sorted(r, "l${l.id}")))
-        }
-    }
+    val sections = noteSections(visible, labels, tab) { list, key -> sortRows(list, sortOrder, orderFor(key)) }
 
     /**
      * Moving a note: while selecting, every row has a drag handle on the right. Drag it up or down
@@ -205,7 +143,7 @@ fun NotesScreen(
                 dragSection = sectionKey; dragOrder = sectionIds
             },
             onDragEnd = {
-                if (dragSection != null && kotlin.math.abs(dragMoved) > 12f) {
+                if (dragSection != null && abs(dragMoved) > 12f) {
                     customOrders[sectionKey] = dragOrder
                     prefs.setNoteOrder(sectionKey, dragOrder)
                     if (sortOrder != SortOrder.CUSTOM) onSortCustom()
@@ -258,8 +196,8 @@ fun NotesScreen(
                             selecting = true
                         },
                         onLabel = { if (selection.isNotEmpty()) labelDialog = true },
-                        allPinned = selection.isNotEmpty() && notes.filter { it.id in selection }.all { it.isPinned },
-                        allLocked = selection.isNotEmpty() && notes.filter { it.id in selection }.all { it.isLocked },
+                        allPinned = selection.isNotEmpty() && rows.filter { it.note.id in selection }.all { it.note.isPinned },
+                        allLocked = selection.isNotEmpty() && rows.filter { it.note.id in selection }.all { it.note.isLocked },
                         onPinTop = { onTogglePinTop(selection); selection = emptySet(); selecting = false },
                         onLock = { onToggleLock(selection); selection = emptySet(); selecting = false },
                         onArchive = { onArchiveNotes(selection); selection = emptySet(); selecting = false },
@@ -268,16 +206,16 @@ fun NotesScreen(
                     searching -> SearchBar(query, { query = it }, onClose = { searching = false; query = ""; filters = emptySet() })
                     else -> Row(verticalAlignment = Alignment.CenterVertically) {
                         Text("UNUTMA", style = Ty.logo, color = C.logo, modifier = Modifier.weight(1f).semantics { contentDescription = "Unutma" })
-                        IconBtn(UI.Search, "Search", { searching = true })
+                        IconBtn(UI.Search, Lang.str(R.string.search), { searching = true })
                         Box {
-                            IconBtn(UI.More, "More options", { menuOpen = true }, tint = if (menuOpen) C.logo else C.icon)
+                            IconBtn(UI.More, Lang.str(R.string.more_options), { menuOpen = true }, tint = if (menuOpen) C.logo else C.icon)
                             UMenu(menuOpen, { menuOpen = false }, DpOffset((-4).dp, 4.dp)) {
-                                UMenuItem("Archive", { menuOpen = false; onArchive() })
-                                UMenuItem("Recently deleted", { menuOpen = false; onDeleted() })
-                                UMenuItem("Manage labels", { menuOpen = false; onLabels() })
-                                UMenuItem("Select notes", { menuOpen = false; selecting = true })
+                                UMenuItem(Lang.str(R.string.archive), { menuOpen = false; onArchive() })
+                                UMenuItem(Lang.str(R.string.recently_deleted), { menuOpen = false; onDeleted() })
+                                UMenuItem(Lang.str(R.string.manage_labels), { menuOpen = false; onLabels() })
+                                UMenuItem(Lang.str(R.string.select_notes), { menuOpen = false; selecting = true })
                                 UMenuDivider()
-                                UMenuItem("Settings", { menuOpen = false; onSettings() }, icon = UI.Sliders, iconTint = C.accent, color = C.fg)
+                                UMenuItem(Lang.str(R.string.settings), { menuOpen = false; onSettings() }, icon = UI.Sliders, iconTint = C.accent, color = C.fg)
                             }
                         }
                     }
@@ -289,8 +227,8 @@ fun NotesScreen(
                     Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()).padding(horizontal = 24.dp, vertical = 10.dp),
                     horizontalArrangement = Arrangement.spacedBy(8.dp),
                 ) {
-                    Filter.entries.forEach { f ->
-                        FilterChipMini(f.label, f in filters) { filters = if (f in filters) filters - f else filters + f }
+                    NoteFilter.entries.forEach { f ->
+                        FilterChipMini(Lang.str(f.label), f in filters) { filters = if (f in filters) filters - f else filters + f }
                     }
                 }
             }
@@ -298,7 +236,7 @@ fun NotesScreen(
             // ─── Label tabs ───
             if (labels.isNotEmpty()) {
                 Spacer(Modifier.height(if (searching) 6.dp else 22.dp))
-                LabelTabs(labels, tab, { tab = it }, onReorderLabels)
+                LabelTabs(labels, tab, { pickedTab = it }, onReorderLabels)
             }
 
             // ─── Sections ───
@@ -310,17 +248,21 @@ fun NotesScreen(
                     onLabels = onLabels,
                 )
             } else {
+                // Colours are read here, in the composable, because the list builder below is not one.
+                val muted = C.muted
+                val sectionColors = sections.map { s -> s.label?.let { labelColor(it.color) } ?: muted }
                 LazyColumn(
                     Modifier.fillMaxSize(),
                     contentPadding = PaddingValues(start = 24.dp, end = 24.dp, top = 22.dp, bottom = 120.dp),
                 ) {
                     sections.forEachIndexed { si, s ->
+                        val color = sectionColors[si]
                         // Only folds in the All view; a label's own tab always shows its notes.
                         val folded = tab == null && q.isEmpty() && s.key in collapsed
                         item(key = "h_" + s.key) {
                             if (si > 0) Spacer(Modifier.height(22.dp))
                             SectionHeader(
-                                s.title, s.rows.size, s.color,
+                                s.label?.name ?: if (labels.isEmpty()) Lang.str(R.string.notes) else Lang.str(R.string.no_label), s.rows.size, color,
                                 collapsed = folded,
                                 onToggle = if (tab == null && q.isEmpty()) ({ toggleSection(s.key) }) else null,
                             )
@@ -335,9 +277,9 @@ fun NotesScreen(
                                     .background(if (dragging) C.bg else Color.Transparent)
                             ) {
                                 NoteRowView(
-                                    r, s.color,
+                                    r, color,
                                     // Progress ring: the label's colour, or the accent colour for notes without a label.
-                                    ringColor = if (s.labelId != null) s.color else C.accent,
+                                    ringColor = if (s.label != null) color else C.accent,
                                     selected = r.note.id in selection,
                                     onClick = {
                                         if (inSelection) selection = if (r.note.id in selection) selection - r.note.id else selection + r.note.id
@@ -373,9 +315,9 @@ fun NotesScreen(
                 verticalArrangement = Arrangement.spacedBy(14.dp),
             ) {
                 if (fabOpen) {
-                    FabOption("Talk to create", UI.Mic, C.accent) { fabOpen = false; onVoice() }
-                    FabOption("Checklist", UI.Checkbox, C.logo) { fabOpen = false; onNew(NOTE_TYPE_LIST, tab) }
-                    FabOption("Note", UI.Text, C.logo) { fabOpen = false; onNew(NOTE_TYPE_TEXT, tab) }
+                    FabOption(Lang.str(R.string.talk_to_create), UI.Mic, C.accent) { fabOpen = false; onVoice() }
+                    FabOption(Lang.str(R.string.checklist), UI.Checkbox, C.logo) { fabOpen = false; onNew(NOTE_TYPE_LIST, tab) }
+                    FabOption(Lang.str(R.string.note), UI.Text, C.logo) { fabOpen = false; onNew(NOTE_TYPE_TEXT, tab) }
                 }
                 Box(
                     Modifier
@@ -385,10 +327,10 @@ fun NotesScreen(
                         .border(1.dp, C.fabBorder, CircleShape)
                         .combinedClickable(
                             role = Role.Button,
-                            onClick = { if (fabOpen) { fabOpen = false; onNew(NOTE_TYPE_TEXT, tab) } else onNew(NOTE_TYPE_TEXT, tab) },
+                            onClick = { fabOpen = false; onNew(NOTE_TYPE_TEXT, tab) },
                             onLongClick = { fabOpen = !fabOpen },
                         )
-                        .semantics { contentDescription = "New note. Long-press for checklist or voice" },
+                        .semantics { contentDescription = Lang.str(R.string.new_note_long_press_for_checklist_or_voice) },
                     contentAlignment = Alignment.Center,
                 ) {
                     Icon(if (fabOpen) UI.Close else UI.Plus, null, tint = C.logo, modifier = Modifier.size(22.dp))
@@ -407,9 +349,9 @@ fun NotesScreen(
     if (confirmDelete) {
         val n = selection.size
         ConfirmDialog(
-            "Delete ${if (n == 1) "note" else "$n notes"}?",
-            "Deleted notes stay in the archive for a while, so you can still restore them.",
-            "Delete",
+            if (n == 1) Lang.str(R.string.delete_note_q) else Lang.plural(R.plurals.delete_n_notes_q, n),
+            Lang.str(R.string.deleted_notes_stay_in_the_archive_for_a),
+            Lang.str(R.string.delete),
             { onDeleteNotes(selection); selection = emptySet(); selecting = false },
             { confirmDelete = false },
         )
@@ -417,7 +359,7 @@ fun NotesScreen(
 }
 
 @Composable
-private fun FabOption(label: String, icon: androidx.compose.ui.graphics.vector.ImageVector, tint: Color, onClick: () -> Unit) {
+private fun FabOption(label: String, icon: ImageVector, tint: Color, onClick: () -> Unit) {
     Row(
         Modifier.clip(CircleShape).clickable(role = Role.Button, onClick = onClick).padding(start = 12.dp),
         verticalAlignment = Alignment.CenterVertically,
@@ -446,7 +388,7 @@ private fun LabelTabs(labels: List<Label>, selected: Int?, onSelect: (Int?) -> U
             Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()).padding(horizontal = 24.dp),
             horizontalArrangement = Arrangement.spacedBy(18.dp),
         ) {
-            Tab("All", null, selected == null) { onSelect(null) }
+            Tab(Lang.str(R.string.all), null, selected == null) { onSelect(null) }
             order.forEach { l ->
                 key(l.id) {
                     val dragging = dragId == l.id
@@ -508,7 +450,7 @@ private fun NoteRowView(
             .fillMaxWidth()
             .background(if (selected) C.selected else Color.Transparent)
             // Tap opens the note (or ticks it while selecting); hold selects it.
-            .combinedClickable(onClick = onClick, onLongClick = onSelect, onLongClickLabel = "Select")
+            .combinedClickable(onClick = onClick, onLongClick = onSelect, onLongClickLabel = Lang.str(R.string.select))
     ) {
         Row(Modifier.fillMaxWidth().padding(vertical = 14.dp), horizontalArrangement = Arrangement.spacedBy(12.dp)) {
             if (inSelection) {
@@ -518,18 +460,18 @@ private fun NoteRowView(
                         .background(if (selected) C.accent else Color.Transparent)
                         .border(1.5.dp, if (selected) C.accent else C.faint, CircleShape),
                     contentAlignment = Alignment.Center,
-                ) { if (selected) Icon(UI.Tick, "Selected", tint = C.bg, modifier = Modifier.size(14.dp)) }
+                ) { if (selected) Icon(UI.Tick, Lang.str(R.string.selected), tint = C.bg, modifier = Modifier.size(14.dp)) }
             } else Box(Modifier.padding(top = 8.dp)) { Dot(color) }
             Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(3.dp)) {
                 Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                     Text(r.title, style = Ty.rowTitle, color = C.fg, maxLines = 1, overflow = TextOverflow.Ellipsis, modifier = Modifier.weight(1f, fill = false))
-                    if (n.isPinned) Icon(UI.PinTop, "Pinned to the top", tint = C.muted, modifier = Modifier.size(13.dp))
-                    if (n.pinnedToBar) Icon(UI.PinBarBold, "Pinned to the notification bar", tint = C.muted, modifier = Modifier.size(13.dp))
-                    if (n.isLocked) Icon(UI.Lock, "Locked", tint = C.muted, modifier = Modifier.size(13.dp))
+                    if (n.isPinned) Icon(UI.PinTop, Lang.str(R.string.pinned_to_the_top), tint = C.muted, modifier = Modifier.size(13.dp))
+                    if (n.pinnedToBar) Icon(UI.PinBarBold, Lang.str(R.string.pinned_to_the_notification_bar), tint = C.muted, modifier = Modifier.size(13.dp))
+                    if (n.isLocked) Icon(UI.Lock, Lang.str(R.string.locked), tint = C.muted, modifier = Modifier.size(13.dp))
                 }
                 val sub = when {
-                    n.isLocked -> "Locked"
-                    Routines.isRoutine(n) -> Routines.describe(n.resetMode) + (if (r.preview.isNotEmpty() && r.preview != "All done") " · " + r.preview else "")
+                    n.isLocked -> Lang.str(R.string.locked)
+                    Routines.isRoutine(n) -> Routines.describe(n.resetMode) + (if (r.preview.isNotEmpty() && r.preview != Lang.str(R.string.all_done)) " · " + r.preview else "")
                     else -> r.preview
                 }
                 if (sub.isNotEmpty()) Text(sub, style = Ty.rowSub, color = C.muted, maxLines = 1, overflow = TextOverflow.Ellipsis)
@@ -542,7 +484,7 @@ private fun NoteRowView(
                 when {
                     remind != null -> Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(5.dp)) {
                         val c = if (Fmt.isSoon(remind)) color else C.muted
-                        Icon(UI.BellBold, "Reminder", tint = c, modifier = Modifier.size(11.dp))
+                        Icon(UI.BellBold, Lang.str(R.string.reminder), tint = c, modifier = Modifier.size(11.dp))
                         Text(Fmt.reminderShort(remind, now), style = Ty.mono, color = c)
                     }
                     countdown != null -> Text(Fmt.countdown(countdown, now), style = Ty.mono, color = if (Fmt.isSoon(countdown)) color else C.muted)
@@ -556,7 +498,7 @@ private fun NoteRowView(
             }
             if (handleModifier != null) {
                 Box(
-                    Modifier.then(handleModifier).size(width = 36.dp, height = 36.dp).semantics { contentDescription = "Drag to move" },
+                    Modifier.then(handleModifier).size(width = 36.dp, height = 36.dp).semantics { contentDescription = Lang.str(R.string.drag_to_move) },
                     contentAlignment = Alignment.Center,
                 ) { Icon(UI.Drag, null, tint = C.muted, modifier = Modifier.size(20.dp)) }
             }
@@ -571,8 +513,8 @@ private fun SearchBar(query: String, onQuery: (String) -> Unit, onClose: () -> U
     Row(verticalAlignment = Alignment.CenterVertically, modifier = Modifier.fillMaxWidth()) {
         Icon(UI.Search, null, tint = C.icon, modifier = Modifier.size(20.dp))
         Spacer(Modifier.width(12.dp))
-        UField(query, onQuery, "Search notes", Modifier.weight(1f).focusRequester(fr), style = Ty.rowTitle.copy(fontWeight = null))
-        IconBtn(UI.Close, "Close search", onClose)
+        UField(query, onQuery, Lang.str(R.string.search_notes), Modifier.weight(1f).focusRequester(fr), style = Ty.rowTitle.copy(fontWeight = null))
+        IconBtn(UI.Close, Lang.str(R.string.close_search), onClose)
     }
     LaunchedEffect(Unit) { try { fr.requestFocus() } catch (_: Exception) {} }
 }
@@ -593,22 +535,22 @@ private fun SelectionBar(
 ) {
     var more by remember { mutableStateOf(false) }
     Row(verticalAlignment = Alignment.CenterVertically, modifier = Modifier.fillMaxWidth().offset(x = (-12).dp)) {
-        IconBtn(UI.Close, "Stop selecting", onClose, tint = C.fg)
+        IconBtn(UI.Close, Lang.str(R.string.stop_selecting), onClose, tint = C.fg)
         Text(
-            if (count == 0) "Select" else "$count",
+            if (count == 0) Lang.str(R.string.select) else "$count",
             style = Ty.screenTitle.copy(fontSize = Ty.rowTitle.fontSize), color = C.fg,
             maxLines = 1, overflow = TextOverflow.Ellipsis, modifier = Modifier.weight(1f),
         )
-        IconBtn(UI.SelectAll, if (allSelected) "Deselect all" else "Select all", onSelectAll, tint = if (allSelected) C.accent else C.icon)
+        IconBtn(UI.SelectAll, if (allSelected) Lang.str(R.string.deselect_all) else Lang.str(R.string.select_all), onSelectAll, tint = if (allSelected) C.accent else C.icon)
         val on = count > 0
-        IconBtn(UI.Tag, "Set label", onLabel, enabled = on)
-        IconBtn(UI.Archive, "Archive", onArchive, enabled = on)
-        IconBtn(UI.Trash, "Delete", onDelete, enabled = on, tint = C.danger)
+        IconBtn(UI.Tag, Lang.str(R.string.set_label), onLabel, enabled = on)
+        IconBtn(UI.Archive, Lang.str(R.string.archive), onArchive, enabled = on)
+        IconBtn(UI.Trash, Lang.str(R.string.delete), onDelete, enabled = on, tint = C.danger)
         Box {
-            IconBtn(UI.More, "More actions", { more = true }, enabled = on)
+            IconBtn(UI.More, Lang.str(R.string.more_actions), { more = true }, enabled = on)
             UMenu(more, { more = false }, DpOffset((-4).dp, 4.dp)) {
-                UMenuItem(if (allPinned) "Unpin from top" else "Pin to top", { more = false; onPinTop() }, UI.PinTop)
-                UMenuItem(if (allLocked) "Unlock" else "Lock", { more = false; onLock() }, if (allLocked) UI.Unlock else UI.Lock)
+                UMenuItem(if (allPinned) Lang.str(R.string.unpin_from_top) else Lang.str(R.string.pin_to_top), { more = false; onPinTop() }, UI.PinTop)
+                UMenuItem(if (allLocked) Lang.str(R.string.unlock) else Lang.str(R.string.lock), { more = false; onLock() }, if (allLocked) UI.Unlock else UI.Lock)
             }
         }
     }
@@ -622,18 +564,18 @@ private fun EmptyState(hasNotes: Boolean, filtered: Boolean, hasLabels: Boolean,
         horizontalAlignment = Alignment.CenterHorizontally,
     ) {
         Text(
-            if (filtered && hasNotes) "Nothing matches." else "Nothing to remember yet.",
+            if (filtered && hasNotes) Lang.str(R.string.nothing_matches) else Lang.str(R.string.nothing_to_remember_yet),
             style = Ty.monoValue, color = C.muted,
         )
         Spacer(Modifier.height(8.dp))
         Text(
-            if (filtered && hasNotes) "Try another word or remove a filter." else "Tap + to write a note. Long-press it for a checklist or to talk.",
+            if (filtered && hasNotes) Lang.str(R.string.try_another_word_or_remove_a_filter) else Lang.str(R.string.tap_to_write_a_note_long_press_it_for_a),
             style = Ty.rowSub, color = C.faint,
-            textAlign = androidx.compose.ui.text.style.TextAlign.Center,
+            textAlign = TextAlign.Center,
         )
         if (!hasLabels && !filtered) {
             Spacer(Modifier.height(18.dp))
-            TextButtonU("Create labels", onLabels)
+            TextButtonU(Lang.str(R.string.create_labels), onLabels)
         }
     }
 }

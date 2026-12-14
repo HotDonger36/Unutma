@@ -1,68 +1,74 @@
 package com.example.unutma.util
 
 import android.content.Context
+import android.content.res.Configuration
+import android.content.res.Resources
+import androidx.annotation.ArrayRes
+import androidx.annotation.PluralsRes
+import androidx.annotation.StringRes
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
 import com.example.unutma.data.AppLanguage
 import com.example.unutma.data.Prefs
 import java.util.Locale
-import java.util.concurrent.ConcurrentHashMap
 
 /**
- * The app's language. Everything the user reads is written in English in the code; when Portuguese (Portugal)
- * is chosen, [tr] swaps it for the Portuguese text at the moment it is shown (see [PT_PT] and [PT_PATTERNS]).
- * Anything without a translation simply stays in English.
+ * The language of the app's own texts, chosen in Settings (English or Portuguese), whatever the
+ * phone's language is.
+ *
+ * Every text the app shows lives in res/values/strings.xml (English) and
+ * res/values-pt-rPT/strings.xml (Portuguese). [str] and [plural] read them in the chosen language,
+ * from anywhere (screens, widgets, notifications), without needing a Context. Reading them while a
+ * screen is drawn makes it redraw when the language changes. Your own notes are never translated.
  */
 object Lang {
     /** Compose state, so every screen redraws the moment the language changes. */
     var isPt by mutableStateOf(false)
         private set
 
-    private val cache = ConcurrentHashMap<String, String>()
-    private val lower: Map<String, String> by lazy { PT_PT.entries.associate { it.key.lowercase() to it.value } }
+    /** The chosen language's texts (Compose state too). Null only before [init], e.g. in unit tests. */
+    private var res by mutableStateOf<Resources?>(null)
+    private var app: Context? = null
 
-    /** The locale dates, months and weekdays use. */
-    val locale: Locale get() = if (isPt) Locale("pt", "PT") else Locale.UK
-
-    fun set(language: AppLanguage) {
-        isPt = language == AppLanguage.PORTUGUESE
-        Locale.setDefault(if (isPt) pt else systemLocale)
-        cache.clear()
-    }
+    private val pt = Locale("pt", "PT")
 
     /** The phone's own locale, remembered before we ever change the default. */
     private val systemLocale: Locale = Locale.getDefault()
 
-    /** Called once when the app process starts (also by widgets and reminders, which run without the screen). */
-    fun init(ctx: Context) = set(Prefs.get(ctx).current.language)
+    /** The locale dates, months and weekdays use. */
+    val locale: Locale get() = if (isPt) pt else Locale.UK
 
-    /** Translates [s] when Portuguese is on; otherwise (or without a translation) returns it unchanged. */
-    fun tr(s: String): String {
-        if (!isPt || s.isBlank()) return s
-        return cache.getOrPut(s) { translate(s) }
+    /** Called once when the app process starts (also for widgets and reminders, which run without a screen). */
+    fun init(ctx: Context) {
+        app = ctx.applicationContext
+        set(Prefs.get(ctx).current.language)
     }
 
-    private fun translate(s: String): String {
-        PT_PT[s]?.let { return it }
-        // Keep spaces around the text ("Remind me " → "Lembrar-me ").
-        val trimmed = s.trim()
-        if (trimmed != s) {
-            PT_PT[trimmed]?.let { return s.takeWhile { it.isWhitespace() } + it + s.takeLastWhile { it.isWhitespace() } }
-        }
-        // Headings written in capitals ("TOMORROW", "ALL DONE") are looked up in their normal form.
-        if (trimmed == trimmed.uppercase() && trimmed.any { it.isLetter() }) {
-            lower[trimmed.lowercase()]?.let { return it.uppercase(pt) }
-        }
-        for ((re, make) in PT_PATTERNS) {
-            val m = re.matchEntire(s) ?: continue
-            return make(m)
-        }
-        return s
+    fun set(language: AppLanguage) {
+        isPt = language == AppLanguage.PORTUGUESE
+        Locale.setDefault(if (isPt) pt else systemLocale)
+        res = app?.let { localized(it, if (isPt) pt else Locale.UK) }
     }
 
-    private val pt = Locale("pt", "PT")
+    /** [ctx]'s resources as they are in [locale] (English uses the default strings.xml). */
+    private fun localized(ctx: Context, locale: Locale): Resources {
+        val config = Configuration(ctx.resources.configuration).apply { setLocale(locale) }
+        return ctx.createConfigurationContext(config).resources
+    }
 
-    /** Plural helper for the English builders ("1 note" / "2 notes"). */
-    fun plural(n: Int, one: String, many: String) = if (n == 1) one else many
+    /** A text in the chosen language; [args] fill in its %1$s, %2$d… */
+    fun str(@StringRes id: Int, vararg args: Any): String {
+        val r = res ?: return ""
+        return if (args.isEmpty()) r.getString(id) else r.getString(id, *args)
+    }
+
+    /** A text that changes with a number ("1 note", "2 notes"); [n] also fills in its %1$d. */
+    fun plural(@PluralsRes id: Int, n: Int, vararg args: Any): String {
+        val r = res ?: return ""
+        return if (args.isEmpty()) r.getQuantityString(id, n, n) else r.getQuantityString(id, n, *args)
+    }
+
+    /** A list of texts (weekday names…). */
+    fun array(@ArrayRes id: Int): List<String> = res?.getStringArray(id)?.toList().orEmpty()
 }

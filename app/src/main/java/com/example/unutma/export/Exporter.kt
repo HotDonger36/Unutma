@@ -25,6 +25,8 @@ import com.example.unutma.data.noteDisplayTitle
 import com.example.unutma.data.plainText
 import com.example.unutma.data.stripMarkdown
 import com.example.unutma.util.Fmt
+import com.example.unutma.util.Lang
+import com.example.unutma.util.tryOrLog
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
 import java.io.File
@@ -46,7 +48,7 @@ object Exporter {
             putExtra(Intent.EXTRA_SUBJECT, title)
             putExtra(Intent.EXTRA_TEXT, (if (note.title.isNotBlank()) note.title + "\n\n" else "") + blocks.plainText())
         }
-        ctx.startActivity(Intent.createChooser(send, "Share note").addFlags(Intent.FLAG_ACTIVITY_NEW_TASK))
+        ctx.startActivity(Intent.createChooser(send, Lang.str(R.string.share_note)).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK))
     }
 
     private fun shareFile(ctx: Context, file: File, mime: String, title: String) {
@@ -57,7 +59,7 @@ object Exporter {
             putExtra(Intent.EXTRA_SUBJECT, title)
             addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)
         }
-        ctx.startActivity(Intent.createChooser(send, "Share note").addFlags(Intent.FLAG_ACTIVITY_NEW_TASK))
+        ctx.startActivity(Intent.createChooser(send, Lang.str(R.string.share_note)).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK))
     }
 
     private fun font(ctx: Context, id: Int): Typeface =
@@ -103,9 +105,9 @@ object Exporter {
         text(noteDisplayTitle(note, blocks), medium, 22f, pal.fg, spacing = 1.1f)
         y += 6 * scale
         val meta = buildList {
-            note.reminderAt?.let { add("Reminder " + Fmt.dateTime(it)) }
+            note.reminderAt?.let { add(Lang.str(R.string.reminder_prefix) + Fmt.dateTime(it)) }
             note.countdownAt?.let { add(Fmt.dateTime(it) + " · " + Fmt.countdown(it, long = true)) }
-            note.expiresAt?.let { add("Expires " + Fmt.dayMonth(it)) }
+            note.expiresAt?.let { add(Lang.str(R.string.expires_prefix) + Fmt.dayMonth(it)) }
         }.joinToString("  ·  ")
         if (meta.isNotEmpty()) text(meta, mono, 9f, pal.muted)
         y += 16 * scale
@@ -130,17 +132,25 @@ object Exporter {
                 }
                 is ImageBlock -> {
                     val opts = BitmapFactory.Options().apply { inSampleSize = 2 }
-                    val bmp = try { BitmapFactory.decodeFile(b.path, opts) } catch (_: Exception) { null } ?: continue
-                    val w = inner.toFloat()
+                    val bmp = tryOrLog("Couldn't add a picture to the export") { BitmapFactory.decodeFile(b.path, opts) } ?: continue
+                    // As wide as in the note (its share of the width), on its own line, left / centre / right.
+                    var w = inner * b.width
                     var h = w * bmp.height / bmp.width
-                    if (pageHeight != null) h = h.coerceAtMost(pageHeight - margin * 2)
-                    val drawW = if (h < w * bmp.height / bmp.width) h * bmp.width / bmp.height else w
+                    if (pageHeight != null && h > pageHeight - margin * 2) {
+                        h = pageHeight - margin * 2
+                        w = h * bmp.width / bmp.height
+                    }
+                    val left = margin + when (b.align) {
+                        ImageBlock.CENTER -> (inner - w) / 2
+                        ImageBlock.RIGHT -> inner - w
+                        else -> 0f
+                    }
                     ensure(h)
-                    canvas.drawBitmap(bmp, null, RectF(margin, y, margin + drawW, y + h), Paint(Paint.FILTER_BITMAP_FLAG))
+                    canvas.drawBitmap(bmp, null, RectF(left, y, left + w, y + h), Paint(Paint.FILTER_BITMAP_FLAG))
                     y += h + 12 * scale
                 }
                 is AudioBlock -> {
-                    text("Voice note · " + (b.durationMs / 1000).let { "%d:%02d".format(it / 60, it % 60) }, mono, 10f, pal.muted)
+                    text(Lang.str(R.string.voice_note_prefix) + (b.durationMs / 1000).let { "%d:%02d".format(it / 60, it % 60) }, mono, 10f, pal.muted)
                     y += 8 * scale
                 }
             }

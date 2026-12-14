@@ -22,6 +22,8 @@ import com.example.unutma.data.noteDisplayTitle
 import com.example.unutma.data.parseBlocks
 import com.example.unutma.data.stripMarkdown
 import com.example.unutma.notify.Notifier
+import com.example.unutma.notify.RequestCodes
+import com.example.unutma.util.Lang
 import kotlinx.coroutines.runBlocking
 
 /** Several notes at once as cards (all notes, or one label's — chosen in Widget settings) and a + button. */
@@ -44,6 +46,8 @@ class NotesListWidget : AppWidgetProvider() {
                 @Suppress("DEPRECATION")
                 v.setRemoteAdapter(R.id.w_ns_list, svc)
                 v.setEmptyView(R.id.w_ns_list, R.id.w_ns_empty)
+                v.setTextViewText(R.id.w_ns_empty, Lang.str(R.string.no_notes_yet))
+                v.setContentDescription(R.id.w_ns_fab, Lang.str(R.string.new_note))
                 // Tapping a card opens that note (the card fills in which one).
                 val open = Intent(ctx, MainActivity::class.java).apply {
                     action = MainActivity.ACTION_OPEN_NOTE
@@ -52,12 +56,12 @@ class NotesListWidget : AppWidgetProvider() {
                 }
                 val mutable = if (Build.VERSION.SDK_INT >= 31) PendingIntent.FLAG_MUTABLE else 0
                 v.setPendingIntentTemplate(R.id.w_ns_list,
-                    PendingIntent.getActivity(ctx, 70_000 + id, open, PendingIntent.FLAG_UPDATE_CURRENT or mutable))
+                    PendingIntent.getActivity(ctx, RequestCodes.NOTES_OPEN_NOTE + id, open, PendingIntent.FLAG_UPDATE_CURRENT or mutable))
 
                 val accent = Widgets.accent(ctx)
                 v.setInt(R.id.w_ns_fab_bg, "setColorFilter", accent)
                 v.setInt(R.id.w_ns_fab_plus, "setColorFilter", 0xFF0A0A0A.toInt())
-                v.setOnClickPendingIntent(R.id.w_ns_fab, Widgets.openApp(ctx, MainActivity.ACTION_NEW_NOTE, 71_000 + id))
+                v.setOnClickPendingIntent(R.id.w_ns_fab, Widgets.openApp(ctx, MainActivity.ACTION_NEW_NOTE, RequestCodes.NOTES_NEW_NOTE + id))
                 mgr.updateAppWidget(id, v)
                 mgr.notifyAppWidgetViewDataChanged(id, R.id.w_ns_list)
             }
@@ -70,7 +74,7 @@ class NotesListWidget : AppWidgetProvider() {
 
         /** Up to three lines for a card: the text, then the items still to do. */
         fun preview(note: Note): String {
-            if (note.isLocked) return "Locked"
+            if (note.isLocked) return Lang.str(R.string.locked)
             val blocks = parseBlocks(note)
             val lines = ArrayList<String>()
             for (b in blocks) when (b) {

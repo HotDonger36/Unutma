@@ -6,6 +6,7 @@ import android.content.Context
 import android.content.Intent
 import android.os.Build
 import com.example.unutma.Note
+import com.example.unutma.util.logWarn
 import java.util.Calendar
 
 /** Schedules the exact alarms behind reminders, nagging, expiring notes and the daily tidy-up. */
@@ -19,7 +20,7 @@ object Alarms {
         }
         val flags = PendingIntent.FLAG_IMMUTABLE or
             (if (create) PendingIntent.FLAG_UPDATE_CURRENT else PendingIntent.FLAG_NO_CREATE)
-        return PendingIntent.getBroadcast(ctx, 1_000_000 + noteId * 10 + slot, i, flags)
+        return PendingIntent.getBroadcast(ctx, RequestCodes.alarm(noteId, slot), i, flags)
     }
 
     fun canExact(ctx: Context): Boolean =
@@ -30,7 +31,9 @@ object Alarms {
         try {
             if (canExact(ctx)) m.setExactAndAllowWhileIdle(AlarmManager.RTC_WAKEUP, at, p)
             else m.setAndAllowWhileIdle(AlarmManager.RTC_WAKEUP, at, p)
-        } catch (_: SecurityException) {
+        } catch (e: SecurityException) {
+            // Exact alarms were switched off a moment ago: a close-enough alarm instead.
+            logWarn("Exact alarm not allowed; using an inexact one", e)
             m.setAndAllowWhileIdle(AlarmManager.RTC_WAKEUP, at, p)
         }
     }
@@ -40,18 +43,18 @@ object Alarms {
         val now = System.currentTimeMillis()
         val remind = note.reminderAt
         if (!note.isArchived && remind != null && remind > now) {
-            setExact(ctx, remind, pi(ctx, AlarmReceiver.ACTION_REMIND, note.id, 1)!!)
-        } else cancel(ctx, AlarmReceiver.ACTION_REMIND, note.id, 1)
+            setExact(ctx, remind, pi(ctx, AlarmReceiver.ACTION_REMIND, note.id, RequestCodes.ALARM_REMIND)!!)
+        } else cancel(ctx, AlarmReceiver.ACTION_REMIND, note.id, RequestCodes.ALARM_REMIND)
 
         val exp = note.expiresAt
         if (!note.isArchived && exp != null && exp > now) {
-            setExact(ctx, exp, pi(ctx, AlarmReceiver.ACTION_EXPIRE, note.id, 2)!!)
-        } else cancel(ctx, AlarmReceiver.ACTION_EXPIRE, note.id, 2)
+            setExact(ctx, exp, pi(ctx, AlarmReceiver.ACTION_EXPIRE, note.id, RequestCodes.ALARM_EXPIRE)!!)
+        } else cancel(ctx, AlarmReceiver.ACTION_EXPIRE, note.id, RequestCodes.ALARM_EXPIRE)
     }
 
     fun cancelNote(ctx: Context, noteId: Int) {
-        cancel(ctx, AlarmReceiver.ACTION_REMIND, noteId, 1)
-        cancel(ctx, AlarmReceiver.ACTION_EXPIRE, noteId, 2)
+        cancel(ctx, AlarmReceiver.ACTION_REMIND, noteId, RequestCodes.ALARM_REMIND)
+        cancel(ctx, AlarmReceiver.ACTION_EXPIRE, noteId, RequestCodes.ALARM_EXPIRE)
     }
 
     private fun cancel(ctx: Context, action: String, noteId: Int, slot: Int) {
@@ -65,7 +68,7 @@ object Alarms {
             set(Calendar.HOUR_OF_DAY, 0); set(Calendar.MINUTE, 2)
             set(Calendar.SECOND, 0); set(Calendar.MILLISECOND, 0)
         }.timeInMillis
-        val p = pi(ctx, AlarmReceiver.ACTION_MAINTENANCE, 0, 9)!!
+        val p = pi(ctx, AlarmReceiver.ACTION_MAINTENANCE, 0, RequestCodes.ALARM_MAINTENANCE)!!
         am(ctx).setAndAllowWhileIdle(AlarmManager.RTC_WAKEUP, next, p)
     }
 }

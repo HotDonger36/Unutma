@@ -12,7 +12,6 @@ import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
 import androidx.compose.material3.Icon
-import com.example.unutma.ui.Text
 import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -21,6 +20,7 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import com.example.unutma.Label
 import com.example.unutma.Note
+import com.example.unutma.R
 import com.example.unutma.data.Prefs
 import com.example.unutma.data.Repo
 import com.example.unutma.data.TextSize
@@ -32,12 +32,15 @@ import com.example.unutma.ui.Dot
 import com.example.unutma.ui.HDivider
 import com.example.unutma.ui.ScreenHeader
 import com.example.unutma.ui.Segmented
+import androidx.compose.material3.Text
 import com.example.unutma.ui.TextButtonU
 import com.example.unutma.ui.UI
 import com.example.unutma.ui.theme.C
 import com.example.unutma.ui.theme.Ty
 import com.example.unutma.ui.theme.UnutmaTheme
 import com.example.unutma.ui.theme.labelColor
+import com.example.unutma.util.Lang
+import com.example.unutma.util.logWarn
 import kotlinx.coroutines.launch
 
 /**
@@ -60,7 +63,10 @@ class WidgetConfigActivity : ComponentActivity() {
         val isNotesWidget = className == NotesListWidget::class.java.name
         val provider: NoteWidgetBase? = if (isNotesWidget) null else try {
             Class.forName(className ?: "").getDeclaredConstructor().newInstance() as NoteWidgetBase
-        } catch (_: Exception) { finish(); return }
+        } catch (e: Exception) {
+            logWarn("Unknown widget type $className", e)
+            finish(); return
+        }
         val prefs = Prefs.get(this)
 
         fun ok() = setResult(RESULT_OK, Intent().putExtra(AppWidgetManager.EXTRA_APPWIDGET_ID, widgetId))
@@ -82,15 +88,15 @@ class WidgetConfigActivity : ComponentActivity() {
 
             UnutmaTheme(darkTheme = settings.themeMode != ThemeMode.LIGHT, accentKey = settings.accentKey, textScale = settings.textSize.scale) {
                 Column(Modifier.fillMaxSize().background(C.bg).navigationBarsPadding()) {
-                    ScreenHeader(if (provider != null) provider.pickerTitle else "Notes widget", { finish() }) {
+                    ScreenHeader(if (provider != null) provider.pickerTitle else Lang.str(R.string.notes_widget), { finish() }) {
                         // A widget that already shows something can just be closed after changing the size.
-                        if (provider == null || chosenNote > 0) TextButtonU("Done", { ok(); finish() })
+                        if (provider == null || chosenNote > 0) TextButtonU(Lang.str(R.string.done), { ok(); finish() })
                     }
 
                     // Text size, for this widget only.
                     Column(Modifier.padding(horizontal = 24.dp, vertical = 12.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
-                        Text("Text size", style = Ty.row, color = C.fg)
-                        Segmented(TextSize.entries.map { it to it.label }, size) { s ->
+                        Text(Lang.str(R.string.text_size), style = Ty.row, color = C.fg)
+                        Segmented(TextSize.entries.map { it to it.text }, size) { s ->
                             size = s
                             prefs.setWidgetTextSize(widgetId, s)
                             if (provider == null || chosenNote > 0) { ok(); redraw() }
@@ -100,10 +106,10 @@ class WidgetConfigActivity : ComponentActivity() {
 
                     if (provider == null) {
                         // Notes widget: all notes, or one label's.
-                        Text("Show", style = Ty.settingsHeader, color = C.muted, modifier = Modifier.padding(start = 24.dp, top = 18.dp, bottom = 4.dp))
+                        Text(Lang.str(R.string.show), style = Ty.settingsHeader, color = C.muted, modifier = Modifier.padding(start = 24.dp, top = 18.dp, bottom = 4.dp))
                         LazyColumn(contentPadding = PaddingValues(horizontal = 24.dp)) {
                             item {
-                                ChoiceRow("All notes", C.muted, null, chosenLabel < 0) {
+                                ChoiceRow(Lang.str(R.string.all_notes), C.muted, null, chosenLabel < 0) {
                                     chosenLabel = -1; prefs.setWidgetLabel(widgetId, -1); ok(); redraw()
                                 }
                             }
@@ -118,7 +124,7 @@ class WidgetConfigActivity : ComponentActivity() {
                         if (eligible.isEmpty()) {
                             Box(Modifier.fillMaxSize().padding(40.dp), contentAlignment = Alignment.Center) {
                                 Text(
-                                    if (provider is CountdownWidget) "No notes with a countdown or reminder yet." else "No checklists yet.",
+                                    if (provider is CountdownWidget) Lang.str(R.string.no_notes_with_a_countdown_or_reminder_yet) else Lang.str(R.string.no_checklists_yet),
                                     style = Ty.monoValue, color = C.muted,
                                 )
                             }
@@ -151,7 +157,7 @@ private fun ChoiceRow(title: String, color: Color, sub: String?, selected: Boole
                 Text(title, style = Ty.rowTitle, color = C.fg, maxLines = 1, overflow = TextOverflow.Ellipsis)
                 if (!sub.isNullOrEmpty()) Text(sub, style = Ty.rowSub, color = C.muted, maxLines = 1, overflow = TextOverflow.Ellipsis)
             }
-            if (selected) Icon(UI.Tick, "Selected", tint = C.accent, modifier = Modifier.size(16.dp))
+            if (selected) Icon(UI.Tick, Lang.str(R.string.selected), tint = C.accent, modifier = Modifier.size(16.dp))
         }
         HDivider()
     }
@@ -164,7 +170,7 @@ private fun PickRow(n: Note, labels: List<Label>, selected: Boolean, onClick: ()
     ChoiceRow(
         noteDisplayTitle(n, blocks),
         labelColor(label?.color ?: "GREY"),
-        if (n.isLocked) "Locked" else blocks.previewLine(),
+        if (n.isLocked) Lang.str(R.string.locked) else blocks.previewLine(),
         selected, onClick,
     )
 }

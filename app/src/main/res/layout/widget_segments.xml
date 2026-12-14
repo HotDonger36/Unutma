@@ -64,7 +64,7 @@
             android:fontFamily="@font/geist_mono_regular"
             android:letterSpacing="0.1"
             android:maxLines="1"
-            android:text="TAP TO TICK"
+            android:text="@string/tap_to_tick_caps"
             android:textColor="#A98BFF"
             android:textSize="10sp" />
 

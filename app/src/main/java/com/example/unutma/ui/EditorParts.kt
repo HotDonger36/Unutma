@@ -10,6 +10,7 @@ import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.Icon
 import androidx.compose.material3.ModalBottomSheet
+import androidx.compose.material3.Text
 import androidx.compose.material3.rememberModalBottomSheetState
 import androidx.compose.runtime.Composable
 import androidx.compose.ui.Alignment
@@ -19,12 +20,14 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.contentDescription
-import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.semantics.selected
+import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import com.example.unutma.R
 import com.example.unutma.ui.theme.C
 import com.example.unutma.ui.theme.Ty
+import com.example.unutma.util.Lang
 
 /** Which row of tools is open above the editor's bottom bar. */
 enum class ToolTab { TEXT, INSERT }
@@ -45,7 +48,7 @@ fun ToolTabButton(
         modifier
             .clip(RoundedCornerShape(12.dp))
             .clickable(role = Role.Tab, onClick = onClick)
-            .semantics { selected = active; contentDescription = label + if (dot) ", set" else "" }
+            .semantics { selected = active; contentDescription = label + if (dot) Lang.str(R.string.tab_is_set_suffix) else "" }
             .padding(vertical = 6.dp),
         horizontalAlignment = Alignment.CenterHorizontally,
         verticalArrangement = Arrangement.spacedBy(3.dp),
@@ -69,7 +72,7 @@ fun DetailsSheet(onDismiss: () -> Unit, content: @Composable ColumnScope.() -> U
         contentColor = C.fg,
     ) {
         Column(Modifier.fillMaxWidth().verticalScroll(rememberScrollState()).padding(start = 24.dp, end = 24.dp, bottom = 24.dp).navigationBarsPadding()) {
-            Text("Details", style = Ty.settingsHeader, color = C.muted, modifier = Modifier.padding(bottom = 4.dp))
+            Text(Lang.str(R.string.details), style = Ty.settingsHeader, color = C.muted, modifier = Modifier.padding(bottom = 4.dp))
             content()
         }
     }

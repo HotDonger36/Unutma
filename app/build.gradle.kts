@@ -58,17 +58,31 @@ android {
     compileOptions {
         sourceCompatibility = JavaVersion.VERSION_11
         targetCompatibility = JavaVersion.VERSION_11
+        // java.time (dates and days) also on Android 7, which doesn't have it built in.
+        isCoreLibraryDesugaringEnabled = true
     }
     buildFeatures {
         compose = true
         resValues = true // the app name is set per build type (see buildTypes)
     }
+    testOptions {
+        // Unit tests run off the phone: Android calls like Log.w do nothing there instead of failing.
+        unitTests.isReturnDefaultValues = true
+    }
+}
+
+ksp {
+    // Room writes the database layout here (app/schemas), so each version is kept in git and
+    // migrations can be checked against it.
+    arg("room.schemaLocation", "$projectDir/schemas")
 }
 
 dependencies {
     implementation(libs.androidx.core.ktx)
     implementation(libs.androidx.lifecycle.runtime.ktx)
     implementation(libs.androidx.lifecycle.runtime.compose) // refresh the calendar when you come back to the app
+    implementation(libs.androidx.lifecycle.viewmodel.compose) // AppViewModel: data and open screens outlive the activity
+    coreLibraryDesugaring(libs.desugar.jdk.libs)
     implementation(libs.androidx.activity.compose)
     implementation(platform(libs.androidx.compose.bom))
     implementation(libs.androidx.compose.ui)
@@ -85,6 +99,7 @@ dependencies {
     implementation("com.google.mlkit:text-recognition:16.0.1")
 
     testImplementation(libs.junit)
+    testImplementation(libs.json)
     androidTestImplementation(libs.androidx.junit)
     androidTestImplementation(libs.androidx.espresso.core)
     androidTestImplementation(platform(libs.androidx.compose.bom))

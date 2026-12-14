@@ -1,19 +1,26 @@
-<?xml version="1.0" encoding="utf-8"?><!--
-   Sample data extraction rules file; uncomment and customize as necessary.
-   See https://developer.android.com/about/versions/12/backup-restore#xml-changes
-   for details.
+<?xml version="1.0" encoding="utf-8"?>
+<!--
+   Android 12 and later: what Android's own Google backup and phone-to-phone transfer copy.
+   The notes database, settings and the notes' pictures and voice clips go along, so a new
+   phone gets your notes even without an Unutma backup.
+
+   Locked notes go along too, but still encrypted: their key is kept in this phone's
+   Keystore and never leaves it, so they can't be opened on the new phone. The editor says
+   so when you try. Unutma's own Settings › Backup moves them unlocked instead.
+
+   Nothing in the cache (shared PDFs and backups, camera shots) is ever copied.
 -->
 <data-extraction-rules>
     <cloud-backup>
-        <!-- TODO: Use <include> and <exclude> to control what is backed up.
-        <include .../>
-        <exclude .../>
-        -->
+        <include domain="database" path="." />
+        <include domain="sharedpref" path="." />
+        <include domain="file" path="images/" />
+        <include domain="file" path="audio/" />
     </cloud-backup>
-    <!--
     <device-transfer>
-        <include .../>
-        <exclude .../>
+        <include domain="database" path="." />
+        <include domain="sharedpref" path="." />
+        <include domain="file" path="images/" />
+        <include domain="file" path="audio/" />
     </device-transfer>
-    -->
 </data-extraction-rules>

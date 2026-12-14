@@ -6,7 +6,9 @@ import com.example.unutma.NOTE_TYPE_LIST
 import com.example.unutma.NOTE_TYPE_TEXT
 import com.example.unutma.Note
 import com.example.unutma.RESET_DAILY
+import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
+import java.util.Calendar
 
 /**
  * Built-in notes that explain the app. They are added once, the first time Unutma opens
@@ -23,7 +25,7 @@ object Guide {
     private const val DAY = 24L * 60 * 60 * 1000
 
     /** One at a time: two quick starts of the app used to add every guide note twice. */
-    private val lock = kotlinx.coroutines.sync.Mutex()
+    private val lock = Mutex()
 
     suspend fun seedIfNeeded(ctx: Context) = lock.withLock {
         val p = Prefs.get(ctx)
@@ -175,7 +177,7 @@ object Guide {
                 t("""
                     **Pin to the notification bar**: Details › Pin to notification bar keeps a note in your notifications; if you swipe it away it comes straight back. You can tick a checklist's items right there. Settings › Show pinned notes opened keeps them with your main notifications, where Android opens the top one up.
 
-                    **Lock**: Details › Lock (or hold notes › ⋯ › Lock) hides a note behind your fingerprint or screen lock — in the list, widgets and notifications too — and encrypts what's in it. If you ever remove your phone's screen lock, Android deletes the key and locked notes can't be opened, so unlock them first.
+                    **Lock**: Details › Lock (or hold notes › ⋯ › Lock) hides a note behind your fingerprint or screen lock — in the list, widgets and notifications too — and encrypts what's in it. If you ever remove your phone's screen lock, Android deletes the key and locked notes can't be opened, so unlock them first. The key never leaves your phone: to move locked notes to a new phone, use Settings › Backup (Android's own Google backup brings them over still locked, and they can't be opened there).
 
                     **Archive and Recently deleted**: ⋯ › Archive keeps notes you put away until you restore them. Deleted notes wait in ⋯ › Recently deleted for a week before they're removed (change how long in Settings), so you can restore them. Both keep their label.
 
@@ -219,10 +221,10 @@ object Guide {
 
     /** Local date at a fixed time of day. */
     private object Fmt0 {
-        fun at(dayMs: Long, hour: Int, minute: Int = 0): Long = java.util.Calendar.getInstance().apply {
+        fun at(dayMs: Long, hour: Int, minute: Int = 0): Long = Calendar.getInstance().apply {
             timeInMillis = dayMs
-            set(java.util.Calendar.HOUR_OF_DAY, hour); set(java.util.Calendar.MINUTE, minute)
-            set(java.util.Calendar.SECOND, 0); set(java.util.Calendar.MILLISECOND, 0)
+            set(Calendar.HOUR_OF_DAY, hour); set(Calendar.MINUTE, minute)
+            set(Calendar.SECOND, 0); set(Calendar.MILLISECOND, 0)
         }.timeInMillis
     }
 }

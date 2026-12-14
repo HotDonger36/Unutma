@@ -15,7 +15,8 @@
         android:fontFamily="@font/geist_semibold"
         android:letterSpacing="0.1"
         android:maxLines="1"
-        android:text="COUNTDOWN"
+        android:text="@string/countdown"
+        android:textAllCaps="true"
         android:textColor="#F2B84B"
         android:textSize="11sp" />
 
@@ -44,7 +45,7 @@
             android:layout_height="wrap_content"
             android:layout_marginStart="6dp"
             android:fontFamily="@font/geist_mono_regular"
-            android:text="days"
+            android:text="@string/unit_days"
             android:textColor="#F2B84B"
             android:textSize="13sp" />
     </LinearLayout>

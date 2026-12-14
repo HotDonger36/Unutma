@@ -10,6 +10,7 @@ import android.content.Context
 import android.provider.CalendarContract
 import com.example.unutma.data.Cal
 import com.example.unutma.data.Repo
+import com.example.unutma.util.tryOrLog
 import com.example.unutma.widget.CalendarWidgetBase
 import kotlinx.coroutines.launch
 
@@ -45,7 +46,7 @@ class CalendarWatch : JobService() {
                 .setTriggerContentUpdateDelay(2_000)   // wait for a burst of changes to settle
                 .setTriggerContentMaxDelay(15_000)
                 .build()
-            try { ctx.getSystemService(JobScheduler::class.java)?.schedule(job) } catch (_: Exception) {}
+            tryOrLog("Couldn't start watching the calendar") { ctx.getSystemService(JobScheduler::class.java)?.schedule(job) }
         }
     }
 }

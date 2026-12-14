@@ -7,7 +7,7 @@ import androidx.room.RoomDatabase
 import androidx.room.migration.Migration
 import androidx.sqlite.db.SupportSQLiteDatabase
 
-@Database(entities = [Note::class, Label::class], version = 4, exportSchema = false)
+@Database(entities = [Note::class, Label::class], version = 4, exportSchema = true)
 abstract class NoteDatabase : RoomDatabase() {
     abstract fun noteDao(): NoteDao
     abstract fun labelDao(): LabelDao
@@ -28,6 +28,7 @@ abstract class NoteDatabase : RoomDatabase() {
                 db.execSQL("ALTER TABLE notes ADD COLUMN nagMinutes INTEGER NOT NULL DEFAULT 0")
                 db.execSQL("ALTER TABLE notes ADD COLUMN countdownAt INTEGER")
                 db.execSQL("ALTER TABLE notes ADD COLUMN expiresAt INTEGER")
+                // Notes archived before this version keep deletedAt null: they stay in Archive, never purged.
                 db.execSQL("ALTER TABLE notes ADD COLUMN deletedAt INTEGER")
                 db.execSQL("ALTER TABLE notes ADD COLUMN resetMode TEXT NOT NULL DEFAULT ''")
                 db.execSQL("ALTER TABLE notes ADD COLUMN lastResetAt INTEGER NOT NULL DEFAULT 0")
@@ -40,7 +41,6 @@ abstract class NoteDatabase : RoomDatabase() {
                         "updatedAt = $now - ((SELECT MAX(id) FROM notes) - id) * 60000, " +
                         "createdAt = $now - ((SELECT MAX(id) FROM notes) - id) * 60000"
                 )
-                // Notes that were archived before keep being archived (never auto-purged).
                 db.execSQL(
                     "CREATE TABLE IF NOT EXISTS `labels` (" +
                         "`id` INTEGER PRIMARY KEY AUTOINCREMENT NOT NULL, " +

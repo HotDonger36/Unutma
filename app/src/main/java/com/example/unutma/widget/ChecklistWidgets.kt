@@ -9,29 +9,25 @@ import android.graphics.Paint
 import android.graphics.Path
 import android.graphics.RectF
 import android.net.Uri
-import android.text.SpannableString
 import android.text.SpannableStringBuilder
 import android.text.Spanned
 import android.text.style.ForegroundColorSpan
 import android.text.style.RelativeSizeSpan
-import android.text.style.StrikethroughSpan
 import android.view.View
 import android.widget.RemoteViews
 import com.example.unutma.Label
 import com.example.unutma.MainActivity
 import com.example.unutma.Note
 import com.example.unutma.R
-import com.example.unutma.RESET_DAILY
 import com.example.unutma.RESET_WEEKLY
 import com.example.unutma.data.CheckBlock
-import com.example.unutma.data.Prefs
 import com.example.unutma.data.Repo
 import com.example.unutma.data.Routines
 import com.example.unutma.data.noteDisplayTitle
 import com.example.unutma.data.parseBlocks
-import com.example.unutma.data.stripMarkdown
 import com.example.unutma.notify.Notifier
-import java.util.Calendar
+import com.example.unutma.notify.RequestCodes
+import com.example.unutma.util.Lang
 import kotlin.math.roundToInt
 
 /** Drawing and tap helpers shared by the four small checklist widgets below. */
@@ -40,11 +36,6 @@ internal object CheckWidgets {
 
     /** Checkboxes with text, numbered the same way as [Repo.toggleCheck]. */
     fun checks(note: Note): List<CheckBlock> = parseBlocks(note).filterIsInstance<CheckBlock>().filter { it.text.isNotBlank() }
-
-    fun itemText(c: CheckBlock) = stripMarkdown(c.text).trim() + (if (c.qty != null) "  ×${c.qty}" else "")
-
-    fun struck(s: String): CharSequence =
-        SpannableString(s).apply { setSpan(StrikethroughSpan(), 0, length, Spanned.SPAN_EXCLUSIVE_EXCLUSIVE) }
 
     /** A rounded checkbox: an outline, or filled in [color] with a tick. */
     fun box(ctx: Context, checked: Boolean, color: Int, sizeDp: Int = 16): Bitmap {
@@ -119,16 +110,16 @@ internal object CheckWidgets {
 
     /** "9 H", "40 MIN", "3 D" until [ms] from now. */
     private fun until(ms: Long): String = when {
-        ms < 60 * 60_000L -> "${(ms / 60_000).coerceAtLeast(1)} MIN"
-        ms < 48 * 60 * 60_000L -> "${ms / (60 * 60_000)} H"
-        else -> "${ms / (24 * 60 * 60_000)} D"
+        ms < 60 * 60_000L -> Lang.str(R.string.until_min_caps, (ms / 60_000).coerceAtLeast(1))
+        ms < 48 * 60 * 60_000L -> Lang.str(R.string.until_h_caps, ms / (60 * 60_000))
+        else -> Lang.str(R.string.until_d_caps, ms / (24 * 60 * 60_000))
     }
 
     /** When a routine next unticks itself, or how many items are left. */
     fun resetText(note: Note, done: Int, total: Int): String {
         val now = System.currentTimeMillis()
-        return if (Routines.isRoutine(note)) "RESETS IN " + until(Routines.nextPeriodStart(note.resetMode, now) - now)
-        else if (done == total) "ALL DONE" else "${total - done} TO GO"
+        return if (Routines.isRoutine(note)) Lang.str(R.string.resets_in_prefix_caps) + until(Routines.nextPeriodStart(note.resetMode, now) - now)
+        else if (done == total) Lang.str(R.string.all_done_caps) else Lang.str(R.string.to_go_caps, total - done)
     }
 }
 
@@ -136,10 +127,10 @@ internal object CheckWidgets {
 
 /** Title, progress, three items you can tick, and when the list resets. */
 open class DailyListWidget : NoteWidgetBase() {
-    override val pickerTitle = "Choose a checklist"
+    override val pickerTitle: String get() = Lang.str(R.string.choose_a_checklist)
     override fun accepts(note: Note) = parseBlocks(note).any { it is CheckBlock }
 
-    override fun build(ctx: Context, widgetId: Int, note: Note, label: Label?): RemoteViews {
+    override fun build(ctx: Context, widgetId: Int, note: Note, label: Label?, room: WidgetRoom): RemoteViews {
         val color = Widgets.labelColor(ctx, label)
         val checks = CheckWidgets.checks(note)
         val done = checks.count { it.checked }
@@ -154,17 +145,18 @@ open class DailyListWidget : NoteWidgetBase() {
             setImageViewBitmap(R.id.w_a_ring, Widgets.ring(ctx, done, total, color, 14, 2f))
             text(R.id.w_a_count, "$done/$total")
             setInt(R.id.w_a_rule, "setBackgroundColor", color)
-            setOnClickPendingIntent(R.id.w_a_root, CheckWidgets.open(ctx, 65_000 + widgetId, note.id))
+            setOnClickPendingIntent(R.id.w_a_root, CheckWidgets.open(ctx, RequestCodes.DAILY_OPEN + widgetId, note.id))
+            text(R.id.w_a_locked, Lang.str(R.string.locked_note))
             if (note.isLocked) {
                 setViewVisibility(R.id.w_a_locked, View.VISIBLE)
                 setViewVisibility(R.id.w_a_space, View.GONE)
                 text(R.id.w_a_footer, "")
             } else {
                 // Up to three items around the first one still to do — fewer if the widget is short.
-                val fit = rowsThatFit(usedDp = 77, rowDp = 32, max = rows.size)
+                val fit = room.rowsThatFit(usedDp = 77, rowDp = 32, max = rows.size)
                 val first = checks.indexOfFirst { !it.checked }.let { if (it < 0) 0 else it }
                 val start = (first - (if (fit >= 3) 1 else 0)).coerceIn(0, (total - fit).coerceAtLeast(0))
-                if (roomDp in 1 until 100) setViewVisibility(R.id.w_a_footer, View.GONE)
+                if (room.shorterThan(100)) setViewVisibility(R.id.w_a_footer, View.GONE)
                 for ((slot, ids) in rows.take(fit).withIndex()) {
                     val i = start + slot
                     val c = checks.getOrNull(i) ?: continue
@@ -172,10 +164,10 @@ open class DailyListWidget : NoteWidgetBase() {
                     setViewVisibility(row, View.VISIBLE)
                     setImageViewBitmap(box, CheckWidgets.box(ctx, c.checked, color))
                     if (c.checked) {
-                        setTextViewText(text, CheckWidgets.struck(CheckWidgets.itemText(c)))
+                        setTextViewText(text, struck(checkItemText(c)))
                         setTextColor(text, Widgets.DONE)
-                    } else setTextViewText(text, CheckWidgets.itemText(c))
-                    setContentDescription(row, (if (c.checked) "Done: " else "Not done: ") + CheckWidgets.itemText(c))
+                    } else setTextViewText(text, checkItemText(c))
+                    setContentDescription(row, checkRowDescription(c))
                     setOnClickPendingIntent(row, CheckWidgets.toggle(ctx, this@DailyListWidget.javaClass, widgetId, note.id, i))
                 }
                 text(R.id.w_a_footer, CheckWidgets.resetText(note, done, total))
@@ -190,10 +182,10 @@ open class DailyListWidget : NoteWidgetBase() {
 
 /** A big ring with done/total inside, the list's name, and the next item (tap its box to tick it). */
 class RingListWidget : NoteWidgetBase() {
-    override val pickerTitle = "Choose a checklist"
+    override val pickerTitle: String get() = Lang.str(R.string.choose_a_checklist)
     override fun accepts(note: Note) = parseBlocks(note).any { it is CheckBlock }
 
-    override fun build(ctx: Context, widgetId: Int, note: Note, label: Label?): RemoteViews {
+    override fun build(ctx: Context, widgetId: Int, note: Note, label: Label?, room: WidgetRoom): RemoteViews {
         val color = Widgets.labelColor(ctx, label)
         val checks = CheckWidgets.checks(note)
         val done = checks.count { it.checked }
@@ -210,32 +202,33 @@ class RingListWidget : NoteWidgetBase() {
             }
             text(R.id.w_b_count, count)
             if (allDone) setTextColor(R.id.w_b_count, 0xFF0A0A0A.toInt())
-            setContentDescription(R.id.w_b_ring, "$done of $total done")
-            text(R.id.w_b_label, (label?.name ?: "List").uppercase())
+            setContentDescription(R.id.w_b_ring, Lang.str(R.string.n_of_n_done, done, total))
+            text(R.id.w_b_label, (label?.name ?: Lang.str(R.string.list)).uppercase())
+            text(R.id.w_b_next_label, Lang.str(R.string.next_caps))
             setTextColor(R.id.w_b_label, color)
             text(R.id.w_b_title, noteDisplayTitle(note))
-            setOnClickPendingIntent(R.id.w_b_root, CheckWidgets.open(ctx, 66_000 + widgetId, note.id))
+            setOnClickPendingIntent(R.id.w_b_root, CheckWidgets.open(ctx, RequestCodes.RING_OPEN + widgetId, note.id))
 
             val next = checks.indexOfFirst { !it.checked }
             when {
                 note.isLocked -> {
                     setViewVisibility(R.id.w_b_box, View.GONE)
-                    text(R.id.w_b_next, "Locked")
+                    text(R.id.w_b_next, Lang.str(R.string.locked))
                 }
                 next >= 0 -> {
                     setImageViewBitmap(R.id.w_b_box, CheckWidgets.box(ctx, false, color, 14))
-                    text(R.id.w_b_next, CheckWidgets.itemText(checks[next]))
-                    setContentDescription(R.id.w_b_next_row, "Tick " + CheckWidgets.itemText(checks[next]))
+                    text(R.id.w_b_next, checkItemText(checks[next]))
+                    setContentDescription(R.id.w_b_next_row, Lang.str(R.string.tick_prefix) + checkItemText(checks[next]))
                     setOnClickPendingIntent(R.id.w_b_next_row, CheckWidgets.toggle(ctx, this@RingListWidget.javaClass, widgetId, note.id, next))
                 }
                 else -> {
                     setImageViewBitmap(R.id.w_b_box, CheckWidgets.box(ctx, true, color, 14))
-                    text(R.id.w_b_next, "All done")
+                    text(R.id.w_b_next, Lang.str(R.string.all_done))
                     setTextColor(R.id.w_b_next, color)
                 }
             }
             // Too short for the ring and the NEXT row: keep the ring.
-            if (roomDp in 1 until 160) for (v in listOf(R.id.w_b_rule, R.id.w_b_next_label, R.id.w_b_next_row)) setViewVisibility(v, View.GONE)
+            if (room.shorterThan(160)) for (v in listOf(R.id.w_b_rule, R.id.w_b_next_label, R.id.w_b_next_row)) setViewVisibility(v, View.GONE)
             Widgets.scaleText(ctx, widgetId, this, R.id.w_b_count to 20f, R.id.w_b_label to 11f, R.id.w_b_title to 17f,
                 R.id.w_b_next_label to 10f, R.id.w_b_next to 15f)
         }
@@ -246,10 +239,10 @@ class RingListWidget : NoteWidgetBase() {
 
 /** Title, a segmented progress bar, and a big card that ticks the next item when tapped. */
 class NextUpWidget : NoteWidgetBase() {
-    override val pickerTitle = "Choose a checklist"
+    override val pickerTitle: String get() = Lang.str(R.string.choose_a_checklist)
     override fun accepts(note: Note) = parseBlocks(note).any { it is CheckBlock }
 
-    override fun build(ctx: Context, widgetId: Int, note: Note, label: Label?): RemoteViews {
+    override fun build(ctx: Context, widgetId: Int, note: Note, label: Label?, room: WidgetRoom): RemoteViews {
         val color = Widgets.labelColor(ctx, label)
         val checks = CheckWidgets.checks(note)
         val done = checks.count { it.checked }
@@ -259,7 +252,7 @@ class NextUpWidget : NoteWidgetBase() {
             text(R.id.w_c_count, "$done/$total")
             setTextColor(R.id.w_c_count, color)
             setTextColor(R.id.w_c_hint, color)
-            setOnClickPendingIntent(R.id.w_c_root, CheckWidgets.open(ctx, 67_000 + widgetId, note.id))
+            setOnClickPendingIntent(R.id.w_c_root, CheckWidgets.open(ctx, RequestCodes.NEXT_UP_OPEN + widgetId, note.id))
 
             // One segment per item; long lists are shown as ten segments.
             removeAllViews(R.id.w_c_segs)
@@ -274,27 +267,27 @@ class NextUpWidget : NoteWidgetBase() {
             val next = checks.indexOfFirst { !it.checked }
             when {
                 note.isLocked -> {
-                    text(R.id.w_c_hint, "LOCKED")
+                    text(R.id.w_c_hint, Lang.str(R.string.locked_caps))
                     setViewVisibility(R.id.w_c_box, View.GONE)
-                    text(R.id.w_c_next, "Open to see it")
-                    setOnClickPendingIntent(R.id.w_c_card, CheckWidgets.open(ctx, 67_500 + widgetId, note.id))
+                    text(R.id.w_c_next, Lang.str(R.string.open_to_see_it))
+                    setOnClickPendingIntent(R.id.w_c_card, CheckWidgets.open(ctx, RequestCodes.NEXT_UP_CARD + widgetId, note.id))
                 }
                 next >= 0 -> {
                     setImageViewBitmap(R.id.w_c_box, CheckWidgets.box(ctx, false, color))
-                    text(R.id.w_c_next, CheckWidgets.itemText(checks[next]))
-                    setContentDescription(R.id.w_c_card, "Tick " + CheckWidgets.itemText(checks[next]))
+                    text(R.id.w_c_next, checkItemText(checks[next]))
+                    setContentDescription(R.id.w_c_card, Lang.str(R.string.tick_prefix) + checkItemText(checks[next]))
                     setOnClickPendingIntent(R.id.w_c_card, CheckWidgets.toggle(ctx, this@NextUpWidget.javaClass, widgetId, note.id, next))
                 }
                 else -> {
                     text(R.id.w_c_hint, CheckWidgets.resetText(note, done, total))
                     setImageViewBitmap(R.id.w_c_box, CheckWidgets.box(ctx, true, color))
-                    text(R.id.w_c_next, "All done")
-                    setOnClickPendingIntent(R.id.w_c_card, CheckWidgets.open(ctx, 67_500 + widgetId, note.id))
+                    text(R.id.w_c_next, Lang.str(R.string.all_done))
+                    setOnClickPendingIntent(R.id.w_c_card, CheckWidgets.open(ctx, RequestCodes.NEXT_UP_CARD + widgetId, note.id))
                 }
             }
             // Short widget: one line in the card, and no hint above it when it's very short.
-            if (roomDp in 1 until 150) setInt(R.id.w_c_next, "setMaxLines", 1)
-            if (roomDp in 1 until 125) setViewVisibility(R.id.w_c_hint, View.GONE)
+            if (room.shorterThan(150)) setInt(R.id.w_c_next, "setMaxLines", 1)
+            if (room.shorterThan(125)) setViewVisibility(R.id.w_c_hint, View.GONE)
             Widgets.scaleText(ctx, widgetId, this, R.id.w_c_title to 16f, R.id.w_c_count to 12f, R.id.w_c_hint to 10f, R.id.w_c_next to 16f)
         }
     }
@@ -304,10 +297,10 @@ class NextUpWidget : NoteWidgetBase() {
 
 /** Days in a row with everything ticked, this week's days (Monday first), and the next item. */
 class StreakWidget : NoteWidgetBase() {
-    override val pickerTitle = "Choose a checklist"
+    override val pickerTitle: String get() = Lang.str(R.string.choose_a_checklist)
     override fun accepts(note: Note) = parseBlocks(note).any { it is CheckBlock }
 
-    override fun build(ctx: Context, widgetId: Int, note: Note, label: Label?): RemoteViews {
+    override fun build(ctx: Context, widgetId: Int, note: Note, label: Label?, room: WidgetRoom): RemoteViews {
         val color = Widgets.labelColor(ctx, label)
         val checks = CheckWidgets.checks(note)
         val done = checks.count { it.checked }
@@ -320,33 +313,39 @@ class StreakWidget : NoteWidgetBase() {
         val letterIds = listOf(R.id.w_d_letter0, R.id.w_d_letter1, R.id.w_d_letter2, R.id.w_d_letter3, R.id.w_d_letter4, R.id.w_d_letter5, R.id.w_d_letter6)
         return RemoteViews(ctx.packageName, R.layout.widget_streak).apply {
             text(R.id.w_d_title, noteDisplayTitle(note))
-            text(R.id.w_d_count, "$done/$total today")
+            text(R.id.w_d_count, Lang.str(R.string.n_of_n_today, done, total))
             setTextColor(R.id.w_d_count, color)
             text(R.id.w_d_streak, streak.toString())
             setTextColor(R.id.w_d_streak, color)
-            val unit = if (weekly) "week" else if (note.resetMode.startsWith("MONTHLY:")) "month" else "day"
-            text(R.id.w_d_streak_unit, if (streak == 1) "$unit streak" else "${unit}s streak")
-            setOnClickPendingIntent(R.id.w_d_root, CheckWidgets.open(ctx, 68_000 + widgetId, note.id))
+            val monthly = note.resetMode.startsWith("MONTHLY:")
+            val unit = when {
+                weekly -> if (streak == 1) R.string.streak_week else R.string.streak_weeks
+                monthly -> if (streak == 1) R.string.streak_month else R.string.streak_months
+                else -> if (streak == 1) R.string.streak_day else R.string.streak_days
+            }
+            text(R.id.w_d_streak_unit, Lang.str(unit))
+            setOnClickPendingIntent(R.id.w_d_root, CheckWidgets.open(ctx, RequestCodes.STREAK_OPEN + widgetId, note.id))
 
             // This week, Monday first.
             for ((i, sq) in Routines.week(note.resetMode, hist, today).withIndex()) {
                 setImageViewBitmap(dayIds[i], CheckWidgets.day(ctx, sq, color))
+                text(letterIds[i], Routines.dayLetter(i + 1))
                 if (sq.isToday) setTextColor(letterIds[i], Widgets.TEXT)
             }
 
             val next = checks.firstOrNull { !it.checked }
             text(R.id.w_d_next, when {
-                note.isLocked -> "Locked"
-                next != null -> SpannableStringBuilder("Next: ").apply {
+                note.isLocked -> Lang.str(R.string.locked)
+                next != null -> SpannableStringBuilder(Lang.str(R.string.next_prefix)).apply {
                     val s = length
-                    append(CheckWidgets.itemText(next))
+                    append(checkItemText(next))
                     setSpan(ForegroundColorSpan(Widgets.TEXT), s, length, Spanned.SPAN_EXCLUSIVE_EXCLUSIVE)
                 }
-                else -> "All done today"
+                else -> Lang.str(R.string.all_done_today)
             })
             // Drop the "Next" line, then the week, when the widget is too short for them.
-            if (roomDp in 1 until 178) setViewVisibility(R.id.w_d_next, View.GONE)
-            if (roomDp in 1 until 150) setViewVisibility(R.id.w_d_week, View.GONE)
+            if (room.shorterThan(178)) setViewVisibility(R.id.w_d_next, View.GONE)
+            if (room.shorterThan(150)) setViewVisibility(R.id.w_d_week, View.GONE)
             Widgets.scaleText(ctx, widgetId, this, R.id.w_d_title to 16f, R.id.w_d_count to 12f, R.id.w_d_streak to 44f,
                 R.id.w_d_streak_unit to 14f, R.id.w_d_next to 13f)
         }

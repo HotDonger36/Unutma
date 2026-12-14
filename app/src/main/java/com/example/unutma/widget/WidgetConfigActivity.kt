@@ -32,7 +32,7 @@ import com.example.unutma.ui.Dot
 import com.example.unutma.ui.HDivider
 import com.example.unutma.ui.ScreenHeader
 import com.example.unutma.ui.Segmented
-import com.example.unutma.ui.Text
+import androidx.compose.material3.Text
 import com.example.unutma.ui.TextButtonU
 import com.example.unutma.ui.UI
 import com.example.unutma.ui.theme.C

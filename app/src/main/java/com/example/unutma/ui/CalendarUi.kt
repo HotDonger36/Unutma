@@ -1,7 +1,6 @@
 package com.example.unutma.ui
 
 import android.Manifest
-import android.R
 import android.app.DatePickerDialog
 import android.widget.Toast
 import androidx.activity.compose.rememberLauncherForActivityResult
@@ -203,7 +202,7 @@ fun CalendarScreen(notes: List<Note>, onOpenNote: (Int) -> Unit, openNewEvent: B
                     modifier = Modifier.clip(RoundedCornerShape(8.dp)).clickable(enabled = granted, onClickLabel = Lang.str(R.string.pick_a_date)) {
                         val cal = Calendar.getInstance().apply { timeInMillis = Routines.startOf(picked ?: weekStart(pager.currentPage)) }
                         DatePickerDialog(
-                            ctx, R.style.Theme_DeviceDefault_Dialog_Alert,
+                            ctx, android.R.style.Theme_DeviceDefault_Dialog_Alert,
                             { _, y, m, d ->
                                 val ms = Calendar.getInstance().apply { clear(); set(y, m, d, 12, 0) }.timeInMillis
                                 jumpTo(Routines.dayOf(ms))

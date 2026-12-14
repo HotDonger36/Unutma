@@ -115,7 +115,7 @@
     <string name="days_ago_long">há %1$d dias</string>
     <string name="days_ago_short">há %1$dd</string>
     <string name="days_left_short">faltam %1$dd</string>
-    <string name="default">Predefinição</string>
+    <string name="default_choice">Predefinição</string>
     <string name="default_sort_order">Ordem predefinida</string>
     <string name="default_widget_text_size">Tamanho de texto predefinido dos widgets</string>
     <string name="delete">Eliminar</string>

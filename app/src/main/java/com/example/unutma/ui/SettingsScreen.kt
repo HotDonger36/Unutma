@@ -195,7 +195,7 @@ fun SettingsScreen(
 
 /** The name of the chosen reminder sound ("Default" when you haven't picked one). */
 private fun soundName(ctx: Context, uri: String): String {
-    if (uri.isBlank()) return Lang.str(R.string.default)
+    if (uri.isBlank()) return Lang.str(R.string.default_choice)
     return try { RingtoneManager.getRingtone(ctx, Uri.parse(uri))?.getTitle(ctx) ?: Lang.str(R.string.custom) } catch (_: Exception) { Lang.str(R.string.custom) }
 }
 

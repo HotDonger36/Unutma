@@ -116,7 +116,7 @@
     <string name="days_ago_long">%1$d days ago</string>
     <string name="days_ago_short">%1$dd ago</string>
     <string name="days_left_short">%1$dd left</string>
-    <string name="default">Default</string>
+    <string name="default_choice">Default</string>
     <string name="default_sort_order">Default sort order</string>
     <string name="default_widget_text_size">Default widget text size</string>
     <string name="delete">Delete</string>

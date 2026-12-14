@@ -6,7 +6,9 @@ import com.example.unutma.NOTE_TYPE_LIST
 import com.example.unutma.NOTE_TYPE_TEXT
 import com.example.unutma.Note
 import com.example.unutma.RESET_DAILY
+import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
+import java.util.Calendar
 
 /**
  * Built-in notes that explain the app. They are added once, the first time Unutma opens
@@ -23,7 +25,7 @@ object Guide {
     private const val DAY = 24L * 60 * 60 * 1000
 
     /** One at a time: two quick starts of the app used to add every guide note twice. */
-    private val lock = kotlinx.coroutines.sync.Mutex()
+    private val lock = Mutex()
 
     suspend fun seedIfNeeded(ctx: Context) = lock.withLock {
         val p = Prefs.get(ctx)
@@ -219,10 +221,10 @@ object Guide {
 
     /** Local date at a fixed time of day. */
     private object Fmt0 {
-        fun at(dayMs: Long, hour: Int, minute: Int = 0): Long = java.util.Calendar.getInstance().apply {
+        fun at(dayMs: Long, hour: Int, minute: Int = 0): Long = Calendar.getInstance().apply {
             timeInMillis = dayMs
-            set(java.util.Calendar.HOUR_OF_DAY, hour); set(java.util.Calendar.MINUTE, minute)
-            set(java.util.Calendar.SECOND, 0); set(java.util.Calendar.MILLISECOND, 0)
+            set(Calendar.HOUR_OF_DAY, hour); set(Calendar.MINUTE, minute)
+            set(Calendar.SECOND, 0); set(Calendar.MILLISECOND, 0)
         }.timeInMillis
     }
 }

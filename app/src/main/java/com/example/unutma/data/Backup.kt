@@ -10,6 +10,9 @@ import org.json.JSONArray
 import org.json.JSONObject
 import java.io.File
 import java.io.OutputStream
+import java.text.SimpleDateFormat
+import java.util.Date
+import java.util.Locale
 import java.util.zip.ZipEntry
 import java.util.zip.ZipInputStream
 import java.util.zip.ZipOutputStream
@@ -36,7 +39,7 @@ object Backup {
     // ─── Backing up ──────────────────────────────────────────────────────────
 
     /** "Unutma-backup-2026-11-06.zip" */
-    fun fileName(): String = "Unutma-backup-" + java.text.SimpleDateFormat("yyyy-MM-dd", java.util.Locale.UK).format(java.util.Date()) + ".zip"
+    fun fileName(): String = "Unutma-backup-" + SimpleDateFormat("yyyy-MM-dd", Locale.UK).format(Date()) + ".zip"
 
     /**
      * Writes the backup to [out]. Call it right after the fingerprint check when there are locked

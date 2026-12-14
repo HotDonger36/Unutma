@@ -9,6 +9,8 @@ import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.combinedClickable
+import androidx.compose.foundation.gestures.detectDragGestures
+import androidx.compose.foundation.gestures.detectDragGesturesAfterLongPress
 import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.layout.*
@@ -25,32 +27,30 @@ import androidx.compose.ui.draw.clip
 import androidx.compose.ui.focus.FocusRequester
 import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.graphicsLayer
+import androidx.compose.ui.graphics.vector.ImageVector
+import androidx.compose.ui.hapticfeedback.HapticFeedbackType
+import androidx.compose.ui.input.pointer.pointerInput
+import androidx.compose.ui.layout.onSizeChanged
+import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.platform.LocalHapticFeedback
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.onLongClick
 import androidx.compose.ui.semantics.semantics
-import androidx.compose.foundation.gestures.detectDragGestures
-import androidx.compose.foundation.gestures.detectDragGesturesAfterLongPress
-import androidx.compose.ui.graphics.graphicsLayer
-import androidx.compose.ui.input.pointer.pointerInput
-import androidx.compose.ui.layout.onSizeChanged
-import androidx.compose.ui.zIndex
-import androidx.compose.ui.platform.LocalDensity
-import androidx.compose.ui.platform.LocalHapticFeedback
-import androidx.compose.ui.hapticfeedback.HapticFeedbackType
+import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.DpOffset
-import androidx.compose.ui.platform.LocalContext
-import com.example.unutma.data.Prefs
-import com.example.unutma.data.Routines
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.zIndex
 import com.example.unutma.Label
 import com.example.unutma.NOTE_TYPE_LIST
 import com.example.unutma.NOTE_TYPE_TEXT
 import com.example.unutma.Note
-import com.example.unutma.RESET_DAILY
-import com.example.unutma.RESET_WEEKLY
 import com.example.unutma.data.Block
+import com.example.unutma.data.Prefs
+import com.example.unutma.data.Routines
 import com.example.unutma.data.SortOrder
 import com.example.unutma.data.checkProgress
 import com.example.unutma.data.hasAudio
@@ -385,7 +385,7 @@ fun NotesScreen(
                         .border(1.dp, C.fabBorder, CircleShape)
                         .combinedClickable(
                             role = Role.Button,
-                            onClick = { if (fabOpen) { fabOpen = false; onNew(NOTE_TYPE_TEXT, tab) } else onNew(NOTE_TYPE_TEXT, tab) },
+                            onClick = { fabOpen = false; onNew(NOTE_TYPE_TEXT, tab) },
                             onLongClick = { fabOpen = !fabOpen },
                         )
                         .semantics { contentDescription = "New note. Long-press for checklist or voice" },
@@ -417,7 +417,7 @@ fun NotesScreen(
 }
 
 @Composable
-private fun FabOption(label: String, icon: androidx.compose.ui.graphics.vector.ImageVector, tint: Color, onClick: () -> Unit) {
+private fun FabOption(label: String, icon: ImageVector, tint: Color, onClick: () -> Unit) {
     Row(
         Modifier.clip(CircleShape).clickable(role = Role.Button, onClick = onClick).padding(start = 12.dp),
         verticalAlignment = Alignment.CenterVertically,
@@ -629,7 +629,7 @@ private fun EmptyState(hasNotes: Boolean, filtered: Boolean, hasLabels: Boolean,
         Text(
             if (filtered && hasNotes) "Try another word or remove a filter." else "Tap + to write a note. Long-press it for a checklist or to talk.",
             style = Ty.rowSub, color = C.faint,
-            textAlign = androidx.compose.ui.text.style.TextAlign.Center,
+            textAlign = TextAlign.Center,
         )
         if (!hasLabels && !filtered) {
             Spacer(Modifier.height(18.dp))

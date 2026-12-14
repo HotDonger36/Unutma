@@ -22,6 +22,7 @@ import com.example.unutma.data.noteDisplayTitle
 import com.example.unutma.data.parseBlocks
 import com.example.unutma.data.stripMarkdown
 import com.example.unutma.notify.Notifier
+import com.example.unutma.notify.RequestCodes
 import kotlinx.coroutines.runBlocking
 
 /** Several notes at once as cards (all notes, or one label's — chosen in Widget settings) and a + button. */
@@ -52,12 +53,12 @@ class NotesListWidget : AppWidgetProvider() {
                 }
                 val mutable = if (Build.VERSION.SDK_INT >= 31) PendingIntent.FLAG_MUTABLE else 0
                 v.setPendingIntentTemplate(R.id.w_ns_list,
-                    PendingIntent.getActivity(ctx, 70_000 + id, open, PendingIntent.FLAG_UPDATE_CURRENT or mutable))
+                    PendingIntent.getActivity(ctx, RequestCodes.NOTES_OPEN_NOTE + id, open, PendingIntent.FLAG_UPDATE_CURRENT or mutable))
 
                 val accent = Widgets.accent(ctx)
                 v.setInt(R.id.w_ns_fab_bg, "setColorFilter", accent)
                 v.setInt(R.id.w_ns_fab_plus, "setColorFilter", 0xFF0A0A0A.toInt())
-                v.setOnClickPendingIntent(R.id.w_ns_fab, Widgets.openApp(ctx, MainActivity.ACTION_NEW_NOTE, 71_000 + id))
+                v.setOnClickPendingIntent(R.id.w_ns_fab, Widgets.openApp(ctx, MainActivity.ACTION_NEW_NOTE, RequestCodes.NOTES_NEW_NOTE + id))
                 mgr.updateAppWidget(id, v)
                 mgr.notifyAppWidgetViewDataChanged(id, R.id.w_ns_list)
             }

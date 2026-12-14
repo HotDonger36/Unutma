@@ -1,5 +1,6 @@
 package com.example.unutma.util
 
+
 /**
  * Portuguese (Portugal) texts for [Lang.tr]. The key is the English text exactly as it is written in the code.
  * Texts that carry numbers or names are handled by [PT_PATTERNS] below.

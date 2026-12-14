@@ -2,9 +2,9 @@ package com.example.unutma.data
 
 import com.example.unutma.NOTE_TYPE_LIST
 import com.example.unutma.Note
+import com.example.unutma.util.logWarn
 import org.json.JSONArray
 import org.json.JSONObject
-import com.example.unutma.util.logWarn
 import java.util.concurrent.atomic.AtomicLong
 
 /**

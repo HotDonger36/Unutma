@@ -25,30 +25,37 @@ import androidx.compose.foundation.isSystemInDarkTheme
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.runtime.*
+import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalContext
+import com.example.unutma.data.Guide
 import com.example.unutma.data.Prefs
 import com.example.unutma.data.Repo
 import com.example.unutma.data.Settings
+import com.example.unutma.data.SortOrder
 import com.example.unutma.data.ThemeMode
 import com.example.unutma.data.noteDisplayTitle
+import com.example.unutma.notify.CalendarWatch
 import com.example.unutma.notify.Notifier
-import androidx.compose.runtime.saveable.rememberSaveable
-import com.example.unutma.ui.CalendarScreen
-import com.example.unutma.ui.HomeScaffold
-import com.example.unutma.ui.HomeTab
-import com.example.unutma.ui.RoutinesScreen
-import com.example.unutma.ui.rememberRoutines
 import com.example.unutma.ui.ArchiveScreen
+import com.example.unutma.ui.CalendarScreen
 import com.example.unutma.ui.EditorScreen
 import com.example.unutma.ui.EditorTarget
+import com.example.unutma.ui.HelpScreen
+import com.example.unutma.ui.HomeScaffold
+import com.example.unutma.ui.HomeTab
 import com.example.unutma.ui.LabelsScreen
 import com.example.unutma.ui.NotesScreen
+import com.example.unutma.ui.RoutinesScreen
 import com.example.unutma.ui.SettingsScreen
+import com.example.unutma.ui.rememberRoutines
 import com.example.unutma.ui.theme.C
 import com.example.unutma.ui.theme.UnutmaTheme
+import com.example.unutma.util.Lang
+import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.flow.filterNotNull
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
 
 /** The screens of the app. */
 sealed interface Route {
@@ -89,9 +96,9 @@ class MainActivity : ComponentActivity() {
         }
         if (savedInstanceState == null) incoming.value = intent
         Repo.scope.launch {
-            com.example.unutma.data.Guide.seedIfNeeded(applicationContext) // guide notes on first launch
+            Guide.seedIfNeeded(applicationContext) // guide notes on first launch
             Repo.maintenance(applicationContext)
-            com.example.unutma.notify.CalendarWatch.schedule(applicationContext)
+            CalendarWatch.schedule(applicationContext)
         }
 
         setContent {
@@ -122,7 +129,7 @@ class MainActivity : ComponentActivity() {
     fun unlock(onSuccess: () -> Unit) {
         val km = getSystemService(KeyguardManager::class.java)
         if (!km.isDeviceSecure) {
-            Toast.makeText(this, com.example.unutma.util.Lang.tr("Set a screen lock on your phone to protect locked notes."), Toast.LENGTH_LONG).show()
+            Toast.makeText(this, Lang.tr("Set a screen lock on your phone to protect locked notes."), Toast.LENGTH_LONG).show()
             onSuccess(); return
         }
         if (Build.VERSION.SDK_INT >= 30) {
@@ -178,7 +185,7 @@ fun UnutmaApp(settings: Settings, incoming: MutableState<Intent?>, unlock: (() -
             .putExtra(RecognizerIntent.EXTRA_LANGUAGE_MODEL, RecognizerIntent.LANGUAGE_MODEL_FREE_FORM)
             .putExtra(RecognizerIntent.EXTRA_PROMPT, "Say a note — or “shopping list eggs, milk and bread”")
         try { speech.launch(i) } catch (_: ActivityNotFoundException) {
-            Toast.makeText(ctx, com.example.unutma.util.Lang.tr("Speech recognition isn't available on this phone."), Toast.LENGTH_LONG).show()
+            Toast.makeText(ctx, Lang.tr("Speech recognition isn't available on this phone."), Toast.LENGTH_LONG).show()
         }
     }
 
@@ -188,7 +195,7 @@ fun UnutmaApp(settings: Settings, incoming: MutableState<Intent?>, unlock: (() -
             putExtra(Intent.EXTRA_SUBJECT, "Unutma – feedback")
         }
         try { ctx.startActivity(i) } catch (_: ActivityNotFoundException) {
-            Toast.makeText(ctx, com.example.unutma.util.Lang.tr("No email app found."), Toast.LENGTH_SHORT).show()
+            Toast.makeText(ctx, Lang.tr("No email app found."), Toast.LENGTH_SHORT).show()
         }
     }
 
@@ -244,8 +251,8 @@ fun UnutmaApp(settings: Settings, incoming: MutableState<Intent?>, unlock: (() -
                 onDeleted = { push(Route.Deleted) },
                 onReorderLabels = { list -> Repo.scope.launch { Repo.reorderLabels(ctx, list) } },
                 onSortCustom = {
-                    Prefs.get(ctx).update { it.copy(sortOrder = com.example.unutma.data.SortOrder.CUSTOM) }
-                    Toast.makeText(ctx, com.example.unutma.util.Lang.tr("Sorted by your order now. Change it in Settings › Sort order."), Toast.LENGTH_SHORT).show()
+                    Prefs.get(ctx).update { it.copy(sortOrder = SortOrder.CUSTOM) }
+                    Toast.makeText(ctx, Lang.tr("Sorted by your order now. Change it in Settings › Sort order."), Toast.LENGTH_SHORT).show()
                 },
                 onLabels = { push(Route.Labels(create = labels.isEmpty())) },
                 onSettings = { push(Route.Settings) },
@@ -259,8 +266,8 @@ fun UnutmaApp(settings: Settings, incoming: MutableState<Intent?>, unlock: (() -
                         unlock {
                             Repo.scope.launch {
                                 val ok = Repo.unlockNotes(ctx, chosen.map { it.id })
-                                if (!ok) kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.Main) {
-                                    Toast.makeText(ctx, com.example.unutma.util.Lang.tr("Some notes couldn't be unlocked. Try again."), Toast.LENGTH_LONG).show()
+                                if (!ok) withContext(Dispatchers.Main) {
+                                    Toast.makeText(ctx, Lang.tr("Some notes couldn't be unlocked. Try again."), Toast.LENGTH_LONG).show()
                                 }
                             }
                         }
@@ -287,7 +294,7 @@ fun UnutmaApp(settings: Settings, incoming: MutableState<Intent?>, unlock: (() -
                 unlock = unlock,
             )
             Route.Settings -> SettingsScreen(settings, { change -> Prefs.get(ctx).update(change) }, ::pop, ::feedback, onHelp = { push(Route.Help) }, unlock = unlock)
-            Route.Help -> com.example.unutma.ui.HelpScreen(::pop)
+            Route.Help -> HelpScreen(::pop)
             Route.Archive, Route.Deleted -> ArchiveScreen(
                 // Archive = put away on purpose (kept); Recently deleted = deleted (removed after a while).
                 notes = archived.filter { (it.deletedAt != null) == (r == Route.Deleted) },

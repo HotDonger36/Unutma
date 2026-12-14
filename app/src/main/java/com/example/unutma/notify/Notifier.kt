@@ -7,32 +7,35 @@ import android.app.PendingIntent
 import android.content.Context
 import android.content.Intent
 import android.content.pm.PackageManager
+import android.media.AudioAttributes
+import android.media.RingtoneManager
 import android.net.Uri
 import android.os.Build
-import android.text.SpannableString
-import android.text.Spanned
-import android.text.style.StrikethroughSpan
 import android.view.View
 import android.widget.RemoteViews
+import androidx.compose.ui.graphics.toArgb
 import androidx.core.app.NotificationCompat
 import androidx.core.app.NotificationManagerCompat
 import androidx.core.content.ContextCompat
-import androidx.compose.ui.graphics.toArgb
 import com.example.unutma.MainActivity
 import com.example.unutma.Note
 import com.example.unutma.R
 import com.example.unutma.data.CheckBlock
-import com.example.unutma.util.Lang
-import com.example.unutma.widget.text
 import com.example.unutma.data.Prefs
 import com.example.unutma.data.Repo
 import com.example.unutma.data.TextBlock
-import com.example.unutma.data.stripMarkdown
 import com.example.unutma.data.noteDisplayTitle
 import com.example.unutma.data.parseBlocks
 import com.example.unutma.data.plainText
 import com.example.unutma.data.previewLine
+import com.example.unutma.data.stripMarkdown
 import com.example.unutma.ui.theme.LABEL_COLOURS
+import com.example.unutma.util.Lang
+import com.example.unutma.util.logWarn
+import com.example.unutma.widget.checkItemText
+import com.example.unutma.widget.checkRowDescription
+import com.example.unutma.widget.struck
+import com.example.unutma.widget.text
 
 object Notifier {
     const val CH_PIN = "pinned_notes"
@@ -70,11 +73,11 @@ object Notifier {
                         // The sound you picked in Settings (or the phone's default), optionally played as an alarm
                         // so it is loud even when the phone is on silent.
                         val uri = s.soundUri.takeIf { it.isNotBlank() }?.let { Uri.parse(it) }
-                            ?: android.media.RingtoneManager.getDefaultUri(android.media.RingtoneManager.TYPE_NOTIFICATION)
-                        val usage = if (s.soundAlarm) android.media.AudioAttributes.USAGE_ALARM
-                        else android.media.AudioAttributes.USAGE_NOTIFICATION
-                        setSound(uri, android.media.AudioAttributes.Builder().setUsage(usage)
-                            .setContentType(android.media.AudioAttributes.CONTENT_TYPE_SONIFICATION).build())
+                            ?: RingtoneManager.getDefaultUri(RingtoneManager.TYPE_NOTIFICATION)
+                        val usage = if (s.soundAlarm) AudioAttributes.USAGE_ALARM
+                        else AudioAttributes.USAGE_NOTIFICATION
+                        setSound(uri, AudioAttributes.Builder().setUsage(usage)
+                            .setContentType(AudioAttributes.CONTENT_TYPE_SONIFICATION).build())
                     }
                     enableVibration(s.vibration)
                     if (s.vibration) vibrationPattern = longArrayOf(0, 250, 120, 250)
@@ -113,7 +116,7 @@ object Notifier {
             flags = Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_CLEAR_TOP
         }
         return PendingIntent.getActivity(
-            ctx, noteId * 10 + requestOffset, i,
+            ctx, RequestCodes.notification(noteId, requestOffset), i,
             PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE,
         )
     }
@@ -121,13 +124,12 @@ object Notifier {
     private fun broadcast(ctx: Context, cls: Class<*>, action: String, noteId: Int, requestOffset: Int): PendingIntent {
         val i = Intent(ctx, cls).apply { this.action = action; putExtra(EXTRA_NOTE_ID, noteId) }
         return PendingIntent.getBroadcast(
-            ctx, noteId * 10 + requestOffset, i,
+            ctx, RequestCodes.notification(noteId, requestOffset), i,
             PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE,
         )
     }
 
-    @Suppress("UNUSED_PARAMETER")
-    private fun labelColorInt(ctx: Context, note: Note, labelKey: String?): Int =
+    private fun labelColorInt(ctx: Context, labelKey: String?): Int =
         (LABEL_COLOURS.firstOrNull { it.key == (labelKey ?: Prefs.get(ctx).current.accentKey) } ?: LABEL_COLOURS[0])
             .dark.toArgb()
 
@@ -147,13 +149,13 @@ object Notifier {
             .setContentTitle(Lang.tr(title))
             .setContentText(Lang.tr(text))
             .setStyle(NotificationCompat.BigTextStyle().bigText(if (note.isLocked) text else blocks.plainText().ifBlank { text }))
-            .setColor(labelColorInt(ctx, note, labelKey))
+            .setColor(labelColorInt(ctx, labelKey))
             .setCategory(NotificationCompat.CATEGORY_REMINDER)
             .setPriority(NotificationCompat.PRIORITY_HIGH)
             .setAutoCancel(true)
-            .setContentIntent(openNoteIntent(ctx, note.id, 1))
-            .addAction(0, Lang.tr("Done"), broadcast(ctx, AlarmReceiver::class.java, AlarmReceiver.ACTION_DONE, note.id, 2))
-            .addAction(0, Lang.tr("Snooze 10 min"), broadcast(ctx, AlarmReceiver::class.java, AlarmReceiver.ACTION_SNOOZE, note.id, 3))
+            .setContentIntent(openNoteIntent(ctx, note.id, RequestCodes.OPEN_FROM_REMINDER))
+            .addAction(0, Lang.tr("Done"), broadcast(ctx, AlarmReceiver::class.java, AlarmReceiver.ACTION_DONE, note.id, RequestCodes.REMINDER_DONE))
+            .addAction(0, Lang.tr("Snooze 10 min"), broadcast(ctx, AlarmReceiver::class.java, AlarmReceiver.ACTION_SNOOZE, note.id, RequestCodes.REMINDER_SNOOZE))
         if (Build.VERSION.SDK_INT < 26) {
             val s = Prefs.get(ctx).current
             var defaults = 0
@@ -163,7 +165,16 @@ object Notifier {
             if (s.vibration) defaults = defaults or NotificationCompat.DEFAULT_VIBRATE
             b.setDefaults(defaults)
         }
-        try { NotificationManagerCompat.from(ctx).notify(TAG_REMINDER, note.id, b.build()) } catch (_: SecurityException) {}
+        post(ctx, TAG_REMINDER, note.id, b)
+    }
+
+    /** Shows a notification; if notifications were switched off a moment ago, logs it instead of crashing. */
+    private fun post(ctx: Context, tag: String, id: Int, b: NotificationCompat.Builder) {
+        try {
+            NotificationManagerCompat.from(ctx).notify(tag, id, b.build())
+        } catch (e: SecurityException) {
+            logWarn("Not allowed to show a notification", e)
+        }
     }
 
     fun cancelReminder(ctx: Context, noteId: Int) {
@@ -183,26 +194,21 @@ object Notifier {
         return PendingIntent.getBroadcast(ctx, 0, i, PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE)
     }
 
-    private fun struck(s: String): CharSequence =
-        SpannableString(s).apply { setSpan(StrikethroughSpan(), 0, length, Spanned.SPAN_EXCLUSIVE_EXCLUSIVE) }
-
-    private fun itemText(c: CheckBlock) = stripMarkdown(c.text).trim() + (if (c.qty != null) "  ×${c.qty}" else "")
-
     /** One checkbox row: the box in the label colour when ticked, the text struck through. Tapping it ticks/unticks. */
     private fun RemoteViews.checkRow(ctx: Context, row: Int, box: Int, text: Int, c: CheckBlock, index: Int, noteId: Int, color: Int) {
         setViewVisibility(row, View.VISIBLE)
         if (c.checked) {
             setImageViewResource(box, R.drawable.w_check_on)
             setInt(box, "setColorFilter", color)
-            setTextViewText(text, struck(itemText(c)))
+            setTextViewText(text, struck(checkItemText(c)))
             setTextColor(text, DONE_GREY)
         } else {
             setImageViewResource(box, R.drawable.w_check_off)
             setInt(box, "setColorFilter", DONE_GREY)
-            setTextViewText(text, itemText(c))
+            setTextViewText(text, checkItemText(c))
         }
         setViewPadding(row, if (c.indent > 0) (20 * ctx.resources.displayMetrics.density).toInt() else 0, 0, 0, 0)
-        setContentDescription(row, (if (c.checked) "Done: " else "Not done: ") + itemText(c))
+        setContentDescription(row, checkRowDescription(c))
         setOnClickPendingIntent(row, togglePi(ctx, noteId, index))
     }
 
@@ -214,7 +220,7 @@ object Notifier {
         if (!canPost(ctx)) return
         val blocks = parseBlocks(note)
         val title = noteDisplayTitle(note, blocks)
-        val color = labelColorInt(ctx, note, labelKey)
+        val color = labelColorInt(ctx, labelKey)
         // Same numbering as Repo.toggleCheck: checkboxes that have text.
         val checks = blocks.filterIsInstance<CheckBlock>().filter { it.text.isNotBlank() }
         // Everything ticked: the note leaves the notification bar. It is still pinned, so when a daily/weekly
@@ -243,9 +249,9 @@ object Notifier {
             val next = checks.indexOfFirst { !it.checked }
             if (next >= 0) {
                 small.checkRow(ctx, R.id.pin_next_row, R.id.pin_next_box, R.id.pin_next_text, checks[next], next, note.id, color)
-                summary = checks.filter { !it.checked }.joinToString(" · ") { itemText(it) }
+                summary = checks.filter { !it.checked }.joinToString(" · ") { checkItemText(it) }
             } else {
-                summary = checks.joinToString(" · ") { itemText(it) }
+                summary = checks.joinToString(" · ") { checkItemText(it) }
                 small.setViewVisibility(R.id.pin_line, View.VISIBLE)
                 small.text(R.id.pin_line, struck(summary))
                 small.setTextColor(R.id.pin_line, DONE_GREY)
@@ -289,11 +295,11 @@ object Notifier {
             .setSilent(true)
             .setShowWhen(false)
             .setPriority(if (top) NotificationCompat.PRIORITY_DEFAULT else NotificationCompat.PRIORITY_LOW)
-            .setContentIntent(openNoteIntent(ctx, note.id, 4))
+            .setContentIntent(openNoteIntent(ctx, note.id, RequestCodes.OPEN_FROM_PIN))
             // Android 14+ lets people swipe even ongoing notifications away; we put it straight back.
-            .setDeleteIntent(broadcast(ctx, PinReceiver::class.java, PinReceiver.ACTION_DISMISSED, note.id, 5))
-            .addAction(0, Lang.tr("Unpin"), broadcast(ctx, PinReceiver::class.java, PinReceiver.ACTION_UNPIN, note.id, 6))
-        try { NotificationManagerCompat.from(ctx).notify(TAG_PIN, note.id, b.build()) } catch (_: SecurityException) {}
+            .setDeleteIntent(broadcast(ctx, PinReceiver::class.java, PinReceiver.ACTION_DISMISSED, note.id, RequestCodes.PIN_DISMISSED))
+            .addAction(0, Lang.tr("Unpin"), broadcast(ctx, PinReceiver::class.java, PinReceiver.ACTION_UNPIN, note.id, RequestCodes.PIN_UNPIN))
+        post(ctx, TAG_PIN, note.id, b)
     }
 
     fun cancelPin(ctx: Context, noteId: Int) {

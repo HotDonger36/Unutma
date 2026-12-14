@@ -4,12 +4,17 @@ import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.gestures.Orientation
+import androidx.compose.foundation.gestures.draggable
+import androidx.compose.foundation.gestures.rememberDraggableState
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
-import androidx.compose.material3.Icon
+import androidx.compose.material3.ExperimentalMaterial3Api
+import androidx.compose.material3.ModalBottomSheet
+import androidx.compose.material3.rememberModalBottomSheetState
 import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -20,28 +25,19 @@ import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.graphics.drawscope.clipRect
+import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.semantics.CustomAccessibilityAction
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.customActions
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
-import androidx.compose.foundation.gestures.Orientation
-import androidx.compose.foundation.gestures.draggable
-import androidx.compose.foundation.gestures.rememberDraggableState
-import androidx.compose.material3.ExperimentalMaterial3Api
-import androidx.compose.material3.ModalBottomSheet
-import androidx.compose.material3.rememberModalBottomSheetState
-import androidx.compose.ui.graphics.graphicsLayer
-import androidx.compose.ui.platform.LocalDensity
-import androidx.compose.ui.semantics.CustomAccessibilityAction
-import androidx.compose.ui.semantics.customActions
 import androidx.compose.ui.unit.sp
-import java.text.SimpleDateFormat
-import java.util.Calendar
-import java.util.Date
-import java.util.Locale
 import com.example.unutma.Label
 import com.example.unutma.Note
 import com.example.unutma.RESET_DAILY
@@ -57,6 +53,10 @@ import com.example.unutma.ui.theme.Ty
 import com.example.unutma.ui.theme.labelColor
 import com.example.unutma.util.Fmt
 import com.example.unutma.util.Lang
+import com.example.unutma.widget.Widgets
+import java.text.SimpleDateFormat
+import java.util.Calendar
+import java.util.Date
 
 /** Everything a routine row needs, worked out once per note change. */
 data class RoutineInfo(
@@ -114,7 +114,7 @@ fun WeekStrip(
     week: List<Routines.DaySquare>,
     color: Color,
     modifier: Modifier = Modifier,
-    square: androidx.compose.ui.unit.Dp = 18.dp,
+    square: Dp = 18.dp,
     onDay: ((Routines.DaySquare) -> Unit)? = null,
 ) {
     Row(modifier, horizontalArrangement = Arrangement.SpaceBetween) {
@@ -150,7 +150,7 @@ private fun daySummary(sq: Routines.DaySquare): String =
 
 /** One day's square, filled to its %. */
 @Composable
-private fun DaySquareBox(sq: Routines.DaySquare, color: Color, size: androidx.compose.ui.unit.Dp) {
+private fun DaySquareBox(sq: Routines.DaySquare, color: Color, size: Dp) {
     val track = C.track
     Canvas(Modifier.size(size)) {
         val r = CornerRadius(4.dp.toPx())
@@ -327,7 +327,7 @@ fun RoutinesScreen(routines: List<RoutineInfo>, onOpen: (Note) -> Unit, onTick: 
         }
     }
     dayFor?.let { (r, sq) ->
-        DayDetailsDialog(r, sq, onChanged = { version++; com.example.unutma.widget.Widgets.refreshAll(screenCtx) }) { dayFor = null }
+        DayDetailsDialog(r, sq, onChanged = { version++; Widgets.refreshAll(screenCtx) }) { dayFor = null }
     }
     monthFor?.let { r -> RoutineMonthSheet(r, version, onDay = { sq -> dayFor = r to sq }) { monthFor = null } }
 }

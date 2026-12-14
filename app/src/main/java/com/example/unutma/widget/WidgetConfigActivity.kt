@@ -12,7 +12,6 @@ import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
 import androidx.compose.material3.Icon
-import com.example.unutma.ui.Text
 import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -32,12 +31,14 @@ import com.example.unutma.ui.Dot
 import com.example.unutma.ui.HDivider
 import com.example.unutma.ui.ScreenHeader
 import com.example.unutma.ui.Segmented
+import com.example.unutma.ui.Text
 import com.example.unutma.ui.TextButtonU
 import com.example.unutma.ui.UI
 import com.example.unutma.ui.theme.C
 import com.example.unutma.ui.theme.Ty
 import com.example.unutma.ui.theme.UnutmaTheme
 import com.example.unutma.ui.theme.labelColor
+import com.example.unutma.util.logWarn
 import kotlinx.coroutines.launch
 
 /**
@@ -60,7 +61,10 @@ class WidgetConfigActivity : ComponentActivity() {
         val isNotesWidget = className == NotesListWidget::class.java.name
         val provider: NoteWidgetBase? = if (isNotesWidget) null else try {
             Class.forName(className ?: "").getDeclaredConstructor().newInstance() as NoteWidgetBase
-        } catch (_: Exception) { finish(); return }
+        } catch (e: Exception) {
+            logWarn("Unknown widget type $className", e)
+            finish(); return
+        }
         val prefs = Prefs.get(this)
 
         fun ok() = setResult(RESULT_OK, Intent().putExtra(AppWidgetManager.EXTRA_APPWIDGET_ID, widgetId))

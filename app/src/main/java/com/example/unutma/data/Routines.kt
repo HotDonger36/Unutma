@@ -5,6 +5,9 @@ import com.example.unutma.Note
 import com.example.unutma.RESET_DAILY
 import com.example.unutma.RESET_NONE
 import com.example.unutma.RESET_WEEKLY
+import com.example.unutma.util.Lang
+import com.example.unutma.util.tryOrLog
+import org.json.JSONArray
 import org.json.JSONObject
 import java.util.Calendar
 import java.util.TimeZone
@@ -103,15 +106,15 @@ object Routines {
 
     private val DAYS_EN = listOf("Mon", "Tue", "Wed", "Thu", "Fri", "Sat", "Sun")
     private val DAYS_PT = listOf("Seg", "Ter", "Qua", "Qui", "Sex", "Sáb", "Dom")
-    val DAY_NAMES: List<String> get() = if (com.example.unutma.util.Lang.isPt) DAYS_PT else DAYS_EN
+    val DAY_NAMES: List<String> get() = if (Lang.isPt) DAYS_PT else DAYS_EN
 
     /** One letter for a weekday square (1 = Monday). */
     fun dayLetter(day: Int): String =
-        if (com.example.unutma.util.Lang.isPt) listOf("S", "T", "Q", "Q", "S", "S", "D")[day - 1] else DAYS_EN[day - 1].take(1)
+        if (Lang.isPt) listOf("S", "T", "Q", "Q", "S", "S", "D")[day - 1] else DAYS_EN[day - 1].take(1)
 
     /** Two characters for the weekday picker (1 = Monday). */
     fun dayShort2(day: Int): String =
-        if (com.example.unutma.util.Lang.isPt) listOf("2ª", "3ª", "4ª", "5ª", "6ª", "Sá", "Do")[day - 1] else DAYS_EN[day - 1].take(2)
+        if (Lang.isPt) listOf("2ª", "3ª", "4ª", "5ª", "6ª", "Sá", "Do")[day - 1] else DAYS_EN[day - 1].take(2)
 
     /** When the current period began (the boxes were last unticked), as epoch ms. */
     fun periodStart(mode: String, now: Long): Long {
@@ -157,40 +160,39 @@ object Routines {
         val out = HashMap<Long, Int>()
         // Days recorded by the first streak widget count as complete.
         for (d in p.doneDays(noteId)) out[d] = 100
-        p.raw("progress_$noteId")?.let { s ->
-            try {
-                val o = JSONObject(s)
-                for (k in o.keys()) k.toLongOrNull()?.let { out[it] = o.optInt(k) }
-            } catch (_: Exception) {}
-        }
+        val o = days(p, "progress_$noteId")
+        for (k in o.keys()) k.toLongOrNull()?.let { out[it] = o.optInt(k) }
         return out
     }
 
     /** Remembers how much of [note] is ticked today. Unticking later the same day lowers it again. */
     fun record(ctx: Context, note: Note) {
-        val (done, total) = parseBlocks(note).checkProgress() ?: return
+        val blocks = parseBlocks(note)
+        val (done, total) = blocks.checkProgress() ?: return
         val today = today()
         val pct = if (total == 0) 0 else done * 100 / total
         val p = Prefs.get(ctx)
-        val o = try { JSONObject(p.raw("progress_${note.id}") ?: "{}") } catch (_: Exception) { JSONObject() }
-        if (o.optInt(today.toString(), -1) == pct) return
-        o.put(today.toString(), pct)
-        // Keep about a year.
-        val old = o.keys().asSequence().toList().filter { (it.toLongOrNull() ?: 0) < today - 400 }
-        old.forEach { o.remove(it) }
-        p.setRaw("progress_${note.id}", o.toString())
+        val progress = days(p, "progress_${note.id}")
+        if (progress.optInt(today.toString(), -1) == pct) return
+        progress.put(today.toString(), pct)
         // Which items were ticked today, for a past day's details.
-        val ticked = parseBlocks(note).filterIsInstance<CheckBlock>().filter { it.checked && it.text.isNotBlank() }.map { stripMarkdown(it.text).trim() }
-        val t = try { JSONObject(p.raw("ticks_${note.id}") ?: "{}") } catch (_: Exception) { JSONObject() }
-        t.put(today.toString(), org.json.JSONArray(ticked))
-        t.keys().asSequence().toList().filter { (it.toLongOrNull() ?: 0) < today - 400 }.forEach { t.remove(it) }
-        p.setRaw("ticks_${note.id}", t.toString())
+        val ticked = blocks.filterIsInstance<CheckBlock>().filter { it.checked && it.text.isNotBlank() }.map { stripMarkdown(it.text).trim() }
+        val ticks = days(p, "ticks_${note.id}").put(today.toString(), JSONArray(ticked))
+        // Keep about a year.
+        for (o in listOf(progress, ticks)) o.keys().asSequence().toList().filter { (it.toLongOrNull() ?: 0) < today - 400 }.forEach { o.remove(it) }
         // The first streak widget's record of completed days stays in step.
-        val days = p.doneDays(note.id)
-        val updated = if (pct == 100) days + today else days - today
-        if (updated != days) p.setDoneDays(note.id, updated.filter { it > today - 400 }.toSet())
-        val best = streak(note.resetMode, history(ctx, note.id), today)
-        if (best > p.bestStreak(note.id)) p.setBestStreak(note.id, best)
+        val doneDays = p.doneDays(note.id)
+        val updated = (if (pct == 100) doneDays + today else doneDays - today).filter { it > today - 400 }.toSet()
+        val hist = HashMap<Long, Int>()
+        for (d in updated) hist[d] = 100
+        for (k in progress.keys()) k.toLongOrNull()?.let { hist[it] = progress.optInt(k) }
+        val best = streak(note.resetMode, hist, today)
+        // One write for all of it (each separate write rewrites the whole settings file).
+        p.saveDay(
+            note.id, progress.toString(), ticks.toString(),
+            doneDays = updated.takeIf { it != doneDays },
+            bestStreak = best.takeIf { it > p.bestStreak(note.id) },
+        )
     }
 
     /**
@@ -201,11 +203,11 @@ object Routines {
         val total = parseBlocks(note).filterIsInstance<CheckBlock>().count { it.text.isNotBlank() }
         val pct = if (total == 0) 0 else items.size.coerceAtMost(total) * 100 / total
         val p = Prefs.get(ctx)
-        val o = try { JSONObject(p.raw("progress_${note.id}") ?: "{}") } catch (_: Exception) { JSONObject() }
+        val o = days(p, "progress_${note.id}")
         o.put(day.toString(), pct)
         p.setRaw("progress_${note.id}", o.toString())
-        val t = try { JSONObject(p.raw("ticks_${note.id}") ?: "{}") } catch (_: Exception) { JSONObject() }
-        t.put(day.toString(), org.json.JSONArray(items))
+        val t = days(p, "ticks_${note.id}")
+        t.put(day.toString(), JSONArray(items))
         p.setRaw("ticks_${note.id}", t.toString())
         val days = p.doneDays(note.id)
         val updated = if (pct == 100) days + day else days - day
@@ -214,10 +216,7 @@ object Routines {
         if (best > p.bestStreak(note.id)) p.setBestStreak(note.id, best)
     }
 
-    fun forget(ctx: Context, noteId: Int) {
-        val p = Prefs.get(ctx)
-        p.setRaw("progress_$noteId", null); p.setRaw("ticks_$noteId", null); p.clearDoneDays(noteId); p.setBestStreak(noteId, 0)
-    }
+    fun forget(ctx: Context, noteId: Int) = Prefs.get(ctx).forgetRoutine(noteId)
 
     /**
      * The current streak: scheduled days (or weeks, for a weekly routine) in a row with every box
@@ -248,10 +247,14 @@ object Routines {
         maxOf(Prefs.get(ctx).bestStreak(note.id), streak(note.resetMode, history(ctx, note.id)))
 
     /** The items that were ticked on [day] (null if that day was before this was recorded). */
-    fun ticked(ctx: Context, noteId: Int, day: Long): List<String>? = try {
-        val a = JSONObject(Prefs.get(ctx).raw("ticks_$noteId") ?: "{}").optJSONArray(day.toString())
-        a?.let { arr -> (0 until arr.length()).map { arr.getString(it) } }
-    } catch (_: Exception) { null }
+    fun ticked(ctx: Context, noteId: Int, day: Long): List<String>? =
+        days(Prefs.get(ctx), "ticks_$noteId").optJSONArray(day.toString())?.let { arr -> (0 until arr.length()).map { arr.optString(it) } }
+
+    /** A day → value JSON object kept in Prefs (empty if missing or damaged). */
+    private fun days(p: Prefs, key: String): JSONObject {
+        val raw = p.raw(key) ?: return JSONObject()
+        return tryOrLog("Routine history $key couldn't be read") { JSONObject(raw) } ?: JSONObject()
+    }
 
     /** Average % done over the days in [days] the routine was due, up to today; null if none. */
     fun average(mode: String, hist: Map<Long, Int>, days: LongRange, today: Long = today()): Int? {

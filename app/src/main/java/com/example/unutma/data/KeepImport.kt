@@ -8,6 +8,7 @@ import com.example.unutma.NOTE_TYPE_TEXT
 import com.example.unutma.Note
 import com.example.unutma.media.AppFiles
 import com.example.unutma.ui.theme.LABEL_COLOURS
+import com.example.unutma.util.Lang
 import com.example.unutma.util.logWarn
 import com.example.unutma.widget.Widgets
 import org.json.JSONObject
@@ -128,7 +129,7 @@ object KeepImport {
     }
 
     /** "Imported 84 notes (12 checklists). 3 already here, 5 in Keep's trash skipped." */
-    fun summary(r: Result): String = if (com.example.unutma.util.Lang.isPt) buildString {
+    fun summary(r: Result): String = if (Lang.isPt) buildString {
         append("Importadas ${r.notes} ${if (r.notes == 1) "nota" else "notas"}")
         if (r.checklists > 0) append(" (${r.checklists} ${if (r.checklists == 1) "lista" else "listas"})")
         append(".")

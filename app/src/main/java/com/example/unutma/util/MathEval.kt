@@ -54,7 +54,9 @@ object MathEval {
         val v = p.parseExpr()
         p.skip()
         if (p.pos != p.s.length) null else v
-    } catch (_: Exception) { null }
+    } catch (_: Exception) {
+        null // not a sum (yet): the line just gets no answer
+    }
 
     private class Parser(val s: String) {
         var pos = 0

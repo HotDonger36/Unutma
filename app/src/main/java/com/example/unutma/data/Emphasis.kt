@@ -1,5 +1,6 @@
 package com.example.unutma.data
 
+
 /**
  * Bold and italic in note text, written with stars: `*italic*`, `**bold**`, `***both***`, and
  * any nesting of them (`**bold *and italic* bold**`, `***both** just italic*`).

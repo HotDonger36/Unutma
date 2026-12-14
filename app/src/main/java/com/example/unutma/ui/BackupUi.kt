@@ -19,6 +19,7 @@ import com.example.unutma.data.KeepImport
 import com.example.unutma.data.Repo
 import com.example.unutma.ui.theme.C
 import com.example.unutma.ui.theme.Ty
+import com.example.unutma.util.Lang
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
@@ -45,7 +46,7 @@ fun BackupSection(unlock: (onSuccess: () -> Unit) -> Unit) {
 
     fun report(title: String, r: Backup.Result) {
         message = title to buildString {
-            if (com.example.unutma.util.Lang.isPt) {
+            if (Lang.isPt) {
                 append("${r.notes} ${if (r.notes == 1) "nota guardada" else "notas guardadas"} na cópia.")
                 if (r.lockedLeftOut > 0) append(if (r.lockedLeftOut == 1) " 1 nota bloqueada não pôde ser desbloqueada e ficou de fora — tente novamente."
                     else " ${r.lockedLeftOut} notas bloqueadas não puderam ser desbloqueadas e ficaram de fora — tente novamente.")
@@ -99,7 +100,7 @@ fun BackupSection(unlock: (onSuccess: () -> Unit) -> Unit) {
                 busy = null
                 message = r.fold(
                     onSuccess = {
-                        if (com.example.unutma.util.Lang.isPt)
+                        if (Lang.isPt)
                             "Restored" to "${it.notes} ${if (it.notes == 1) "nota adicionada" else "notas adicionadas"}" +
                                 (if (it.labels > 0) ", ${it.labels} ${if (it.labels == 1) "etiqueta" else "etiquetas"}" else "") + "." +
                                 (if (it.skipped > 0) " ${it.skipped} já existiam." else "") + " Os lembretes e as notas fixadas foram repostos."

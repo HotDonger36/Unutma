@@ -15,7 +15,12 @@ import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.combinedClickable
 import androidx.compose.foundation.gestures.detectDragGestures
+import androidx.compose.foundation.gestures.detectDragGesturesAfterLongPress
+import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.layout.*
+import androidx.compose.foundation.layout.ExperimentalLayoutApi
+import androidx.compose.foundation.relocation.BringIntoViewRequester
+import androidx.compose.foundation.relocation.bringIntoViewRequester
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
@@ -25,44 +30,51 @@ import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.Icon
 import androidx.compose.runtime.*
+import androidx.compose.runtime.snapshotFlow
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.draw.drawWithContent
 import androidx.compose.ui.focus.FocusRequester
 import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.focus.onFocusChanged
+import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.geometry.Rect
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.ImageBitmap
 import androidx.compose.ui.graphics.SolidColor
 import androidx.compose.ui.graphics.asImageBitmap
 import androidx.compose.ui.graphics.graphicsLayer
+import androidx.compose.ui.graphics.toArgb
+import androidx.compose.ui.graphics.vector.ImageVector
+import androidx.compose.ui.hapticfeedback.HapticFeedbackType
 import androidx.compose.ui.input.key.Key
 import androidx.compose.ui.input.key.KeyEventType
 import androidx.compose.ui.input.key.key
 import androidx.compose.ui.input.key.onPreviewKeyEvent
 import androidx.compose.ui.input.key.type
+import androidx.compose.ui.input.pointer.PointerInputChange
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.layout.ContentScale
+import androidx.compose.ui.layout.onGloballyPositioned
 import androidx.compose.ui.layout.onSizeChanged
+import androidx.compose.ui.layout.positionInParent
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalDensity
-import androidx.compose.ui.layout.positionInParent
-import androidx.compose.ui.layout.onGloballyPositioned
-import androidx.compose.ui.geometry.Offset
-import androidx.compose.ui.draw.drawWithContent
-import androidx.compose.foundation.relocation.bringIntoViewRequester
-import androidx.compose.foundation.gestures.detectDragGesturesAfterLongPress
+import androidx.compose.ui.platform.LocalHapticFeedback
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.text.AnnotatedString
 import androidx.compose.ui.text.SpanStyle
+import androidx.compose.ui.text.TextLayoutResult
 import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.buildAnnotatedString
 import androidx.compose.ui.text.font.FontStyle
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.ImeAction
 import androidx.compose.ui.text.input.KeyboardCapitalization
-import androidx.compose.ui.text.input.TextFieldValue
+import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextDecoration
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.text.withStyle
@@ -71,12 +83,10 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.compose.ui.zIndex
 import androidx.core.content.ContextCompat
+import androidx.core.content.FileProvider
 import com.example.unutma.Label
 import com.example.unutma.NOTE_TYPE_LIST
 import com.example.unutma.Note
-import com.example.unutma.RESET_DAILY
-import com.example.unutma.RESET_NONE
-import com.example.unutma.RESET_WEEKLY
 import com.example.unutma.data.AudioBlock
 import com.example.unutma.data.CheckBlock
 import com.example.unutma.data.ImageBlock
@@ -96,6 +106,7 @@ import com.example.unutma.media.VoicePlayer
 import com.example.unutma.media.VoiceRecorder
 import com.example.unutma.notify.Notifier
 import com.example.unutma.ui.theme.C
+import com.example.unutma.ui.theme.Geist
 import com.example.unutma.ui.theme.GeistMono
 import com.example.unutma.ui.theme.Ty
 import com.example.unutma.ui.theme.swatch
@@ -112,8 +123,8 @@ import kotlinx.coroutines.launch
 import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
 import kotlinx.coroutines.withContext
-import androidx.compose.ui.graphics.toArgb
-import androidx.compose.runtime.snapshotFlow
+import java.io.File
+import java.util.Calendar
 
 /** What to open: an existing note (id > 0) or a new one. */
 data class EditorTarget(
@@ -283,7 +294,7 @@ private fun Editor(
     // ─── Permissions and pickers ───
     var afterNotifPermission by remember { mutableStateOf<(() -> Unit)?>(null) }
     val notifPermission = rememberLauncherForActivityResult(ActivityResultContracts.RequestPermission()) { ok ->
-        if (!ok) Toast.makeText(ctx, com.example.unutma.util.Lang.tr("Notifications are off for Unutma, so reminders can't show."), Toast.LENGTH_LONG).show()
+        if (!ok) Toast.makeText(ctx, Lang.tr("Notifications are off for Unutma, so reminders can't show."), Toast.LENGTH_LONG).show()
         afterNotifPermission?.invoke(); afterNotifPermission = null
     }
     fun withNotifications(block: () -> Unit) {
@@ -296,23 +307,23 @@ private fun Editor(
         if (uri != null) scope.launch {
             val path = Images.import(ctx, uri)
             if (path != null) s.insertMedia(ImageBlock(path = path))
-            else Toast.makeText(ctx, com.example.unutma.util.Lang.tr("Couldn't add that picture."), Toast.LENGTH_SHORT).show()
+            else Toast.makeText(ctx, Lang.tr("Couldn't add that picture."), Toast.LENGTH_SHORT).show()
         }
     }
 
     // Camera (the Notes widget's photo button): the picture is taken into the cache, then copied into the note.
-    val shot = remember { java.io.File(java.io.File(ctx.cacheDir, "camera").apply { mkdirs() }, "shot.jpg") }
-    val shotUri = remember { androidx.core.content.FileProvider.getUriForFile(ctx, ctx.packageName + ".files", shot) }
+    val shot = remember { File(File(ctx.cacheDir, "camera").apply { mkdirs() }, "shot.jpg") }
+    val shotUri = remember { FileProvider.getUriForFile(ctx, ctx.packageName + ".files", shot) }
     val camera = rememberLauncherForActivityResult(ActivityResultContracts.TakePicture()) { ok ->
         if (ok) scope.launch {
             val path = Images.import(ctx, shotUri)
             if (path != null) s.insertMedia(ImageBlock(path = path))
-            else Toast.makeText(ctx, com.example.unutma.util.Lang.tr("Couldn't add that photo."), Toast.LENGTH_SHORT).show()
+            else Toast.makeText(ctx, Lang.tr("Couldn't add that photo."), Toast.LENGTH_SHORT).show()
         }
     }
     LaunchedEffect(Unit) {
         if (startCamera) try { camera.launch(shotUri) } catch (_: Exception) {
-            Toast.makeText(ctx, com.example.unutma.util.Lang.tr("No camera app found."), Toast.LENGTH_SHORT).show()
+            Toast.makeText(ctx, Lang.tr("No camera app found."), Toast.LENGTH_SHORT).show()
         }
     }
 
@@ -321,10 +332,10 @@ private fun Editor(
     var recordStart by remember { mutableLongStateOf(0L) }
     fun startRecording() {
         if (recorder.start()) { recording = true; recordStart = System.currentTimeMillis() }
-        else Toast.makeText(ctx, com.example.unutma.util.Lang.tr("Couldn't start recording."), Toast.LENGTH_SHORT).show()
+        else Toast.makeText(ctx, Lang.tr("Couldn't start recording."), Toast.LENGTH_SHORT).show()
     }
     val micPermission = rememberLauncherForActivityResult(ActivityResultContracts.RequestPermission()) { ok ->
-        if (ok) startRecording() else Toast.makeText(ctx, com.example.unutma.util.Lang.tr("Unutma needs the microphone to record voice notes."), Toast.LENGTH_LONG).show()
+        if (ok) startRecording() else Toast.makeText(ctx, Lang.tr("Unutma needs the microphone to record voice notes."), Toast.LENGTH_LONG).show()
     }
     DisposableEffect(Unit) { onDispose { if (recorder.isRecording) recorder.cancel() } }
 
@@ -375,8 +386,8 @@ private fun Editor(
     var dragOffset by remember { mutableFloatStateOf(0f) }
     val heights = remember { HashMap<Long, Int>() }
     val tops = remember { HashMap<Long, Float>() }          // each row's top, within the note
-    val textLayouts = remember { HashMap<Long, androidx.compose.ui.text.TextLayoutResult>() }
-    val haptic = androidx.compose.ui.platform.LocalHapticFeedback.current
+    val textLayouts = remember { HashMap<Long, TextLayoutResult>() }
+    val haptic = LocalHapticFeedback.current
     var contentWidth by remember { mutableIntStateOf(1) }
 
     // ─── Moving a picture ("top and bottom" wrapping) ───
@@ -405,7 +416,7 @@ private fun Editor(
                 val shown = if (upper) layout.getLineStart(line) else layout.getLineEnd(line)
                 val lineY = t + if (upper) layout.getLineTop(line) else layout.getLineBottom(line)
                 val text = it.tfv.text
-                val orig = transformation.filter(androidx.compose.ui.text.AnnotatedString(text)).offsetMapping
+                val orig = transformation.filter(AnnotatedString(text)).offsetMapping
                     .transformedToOriginal(shown.coerceIn(0, layout.layoutInput.text.length)).coerceIn(0, text.length)
                 return when {
                     orig <= 0 -> ImageDrop(it.id, before = true, splitAt = null, lineY = t)
@@ -423,7 +434,7 @@ private fun Editor(
     fun imageDrag(b: ImageBlock): Modifier = Modifier.pointerInput(b.id) {
         detectDragGesturesAfterLongPress(
             onDragStart = {
-                haptic.performHapticFeedback(androidx.compose.ui.hapticfeedback.HapticFeedbackType.LongPress)
+                haptic.performHapticFeedback(HapticFeedbackType.LongPress)
                 imgDragId = b.id; imgDx = 0f; imgDy = 0f; drop = null
             },
             onDragEnd = {
@@ -451,9 +462,9 @@ private fun Editor(
      * It swaps with the neighbour once dragged past half of the neighbour's height.
      */
     fun reorderDrag(id: Long, afterLongPress: Boolean): Modifier = Modifier.pointerInput(id, afterLongPress) {
-        val start = { _: androidx.compose.ui.geometry.Offset -> dragId = id; dragOffset = 0f }
+        val start = { _: Offset -> dragId = id; dragOffset = 0f }
         val end = { dragId = null; dragOffset = 0f; s.moveDone() }
-        val drag = { change: androidx.compose.ui.input.pointer.PointerInputChange, amount: androidx.compose.ui.geometry.Offset ->
+        val drag = { change: PointerInputChange, amount: Offset ->
             change.consume()
             dragOffset += amount.y
             val i = s.indexOf(id)
@@ -564,9 +575,9 @@ private fun Editor(
                                 dragModifier = reorderDrag(item.id, afterLongPress = false),
                             )
                             is ImageBlock -> ImageRow(b, imageDrag(b), onResize = { w -> s.setImageWidth(b.id, w) }, onAlign = { a -> s.setImageAlign(b.id, a) }, onRemove = { s.remove(b.id) }, onExtract = {
-                                Toast.makeText(ctx, com.example.unutma.util.Lang.tr("Reading the text…"), Toast.LENGTH_SHORT).show()
+                                Toast.makeText(ctx, Lang.tr("Reading the text…"), Toast.LENGTH_SHORT).show()
                                 Ocr.extract(ctx, b.path) { text ->
-                                    if (text.isNullOrBlank()) Toast.makeText(ctx, com.example.unutma.util.Lang.tr("No text found in this picture."), Toast.LENGTH_SHORT).show()
+                                    if (text.isNullOrBlank()) Toast.makeText(ctx, Lang.tr("No text found in this picture."), Toast.LENGTH_SHORT).show()
                                     else s.insertTextAfter(b.id, text.trim())
                                 }
                             })
@@ -578,7 +589,7 @@ private fun Editor(
             // Tap the empty space below the note to keep writing.
             Box(
                 Modifier.fillMaxWidth().heightIn(min = 160.dp).clickable(
-                    interactionSource = remember { androidx.compose.foundation.interaction.MutableInteractionSource() }, indication = null,
+                    interactionSource = remember { MutableInteractionSource() }, indication = null,
                 ) {
                     val last = s.items.lastOrNull { it.block is TextBlock || it.block is CheckBlock }
                     if (last != null) s.focus(last.id, last.tfv.text.length)
@@ -592,12 +603,12 @@ private fun Editor(
         val sug = suggestion
         Column(Modifier.padding(horizontal = 24.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
             if (linkTitle != null) {
-                SuggestionChip(UI.External, buildAnnotatedString { append(com.example.unutma.util.Lang.tr("Open ")); withStyle(SpanStyle(color = C.fg)) { append(linkTitle) } }, tint, {
+                SuggestionChip(UI.External, buildAnnotatedString { append(Lang.tr("Open ")); withStyle(SpanStyle(color = C.fg)) { append(linkTitle) } }, tint, {
                     scope.launch { persist(); onOpenLink(linkTitle) }
                 })
             } else if (sug != null && s.note.reminderAt == null && sug.at !in dismissed) {
                 SuggestionChip(UI.Bell, buildAnnotatedString {
-                    append(com.example.unutma.util.Lang.tr("Remind me "))
+                    append(Lang.tr("Remind me "))
                     withStyle(SpanStyle(color = C.fg, fontFamily = GeistMono)) { append(Fmt.dateTime(sug.at)) }
                     append("?")
                 }, tint, { withNotifications { updateNote { it.copy(reminderAt = sug.at) } } }, onDismiss = { dismissed = dismissed + sug.at })
@@ -696,7 +707,7 @@ private fun Editor(
                 val p = Prefs.get(ctx)
                 if (!p.flag("lock_warned")) {
                     p.setFlag("lock_warned", true)
-                    Toast.makeText(ctx, com.example.unutma.util.Lang.tr("Locked notes are encrypted with your phone's screen lock. If you ever remove the screen lock, Android deletes the key and locked notes can't be opened."), Toast.LENGTH_LONG).show()
+                    Toast.makeText(ctx, Lang.tr("Locked notes are encrypted with your phone's screen lock. If you ever remove the screen lock, Android deletes the key and locked notes can't be opened."), Toast.LENGTH_LONG).show()
                 }
             } else unlock { updateNote { it.copy(isLocked = false) } }
         }
@@ -760,7 +771,7 @@ private fun Editor(
 }
 
 /** Dates, times and status under the title. Tap a date or time to change it. */
-@OptIn(androidx.compose.foundation.layout.ExperimentalLayoutApi::class)
+@OptIn(ExperimentalLayoutApi::class)
 @Composable
 private fun MetaLine(
     s: EditorState,
@@ -773,7 +784,7 @@ private fun MetaLine(
     val n = s.note
     val parts = ArrayList<@Composable () -> Unit>()
     @Composable
-    fun Seg(text: androidx.compose.ui.text.AnnotatedString, description: String?, onClick: (() -> Unit)?) {
+    fun Seg(text: AnnotatedString, description: String?, onClick: (() -> Unit)?) {
         Text(
             text, style = Ty.mono, color = C.muted,
             modifier = if (onClick == null) Modifier else Modifier
@@ -785,29 +796,29 @@ private fun MetaLine(
     }
     n.reminderAt?.let { at ->
         parts += { Seg(buildAnnotatedString { withStyle(SpanStyle(color = tint)) { append(Fmt.dateTime(at)) } }, "Reminder ${Fmt.dateTime(at)}, tap to change", onReminder) }
-        if (n.nagMinutes > 0) parts += { Seg(buildAnnotatedString { append(com.example.unutma.util.Lang.tr("every ${n.nagMinutes} min")) }, "Repeats every ${n.nagMinutes} minutes, tap to change", onNag) }
+        if (n.nagMinutes > 0) parts += { Seg(buildAnnotatedString { append(Lang.tr("every ${n.nagMinutes} min")) }, "Repeats every ${n.nagMinutes} minutes, tap to change", onNag) }
     }
     n.countdownAt?.let { at ->
         parts += {
             Seg(buildAnnotatedString {
                 append(Fmt.dateTime(at)); append(" · ")
-                withStyle(SpanStyle(color = if (Fmt.isSoon(at)) tint else C.muted)) { append(com.example.unutma.util.Lang.tr(Fmt.countdown(at, long = true))) }
+                withStyle(SpanStyle(color = if (Fmt.isSoon(at)) tint else C.muted)) { append(Lang.tr(Fmt.countdown(at, long = true))) }
             }, "Countdown to ${Fmt.dateTime(at)}, tap to change", onCountdown)
         }
     }
     n.expiresAt?.let { at ->
-        parts += { Seg(buildAnnotatedString { withStyle(SpanStyle(color = if (Fmt.isSoon(at, 3)) tint else C.muted)) { append(com.example.unutma.util.Lang.tr("expires ") + Fmt.dayMonth(at)) } }, "Expires ${Fmt.dayMonth(at)}, tap to change", onExpiry) }
+        parts += { Seg(buildAnnotatedString { withStyle(SpanStyle(color = if (Fmt.isSoon(at, 3)) tint else C.muted)) { append(Lang.tr("expires ") + Fmt.dayMonth(at)) } }, "Expires ${Fmt.dayMonth(at)}, tap to change", onExpiry) }
     }
     // When the note was last changed (saved notes only; reminders and other system changes don't count).
     if (n.id != 0 && n.updatedAt > 0) parts += {
-        Seg(buildAnnotatedString { append(com.example.unutma.util.Lang.tr("edited ") + Fmt.dateTime(n.updatedAt)) }, "Last edited ${Fmt.dateTime(n.updatedAt)}", null)
+        Seg(buildAnnotatedString { append(Lang.tr("edited ") + Fmt.dateTime(n.updatedAt)) }, "Last edited ${Fmt.dateTime(n.updatedAt)}", null)
     }
     val plain = buildList {
-        if (Routines.isRoutine(n)) add(com.example.unutma.util.Lang.tr("repeats: ") + com.example.unutma.util.Lang.tr(Routines.describe(n.resetMode)).lowercase())
+        if (Routines.isRoutine(n)) add(Lang.tr("repeats: ") + Lang.tr(Routines.describe(n.resetMode)).lowercase())
         if (n.isLocked) add("locked")
         add(if (s.saveStatus == "saved") (if (n.id == 0) "new" else "saved") else "…")
     }
-    plain.forEach { t -> parts += { Seg(buildAnnotatedString { append(com.example.unutma.util.Lang.tr(t)) }, null, null) } }
+    plain.forEach { t -> parts += { Seg(buildAnnotatedString { append(Lang.tr(t)) }, null, null) } }
 
     FlowRow(verticalArrangement = Arrangement.Center, itemVerticalAlignment = Alignment.CenterVertically) {
         parts.forEachIndexed { i, part ->
@@ -819,8 +830,8 @@ private fun MetaLine(
 
 @OptIn(ExperimentalFoundationApi::class)
 private class CursorKeeper {
-    val requester = androidx.compose.foundation.relocation.BringIntoViewRequester()
-    var layout: androidx.compose.ui.text.TextLayoutResult? = null
+    val requester = BringIntoViewRequester()
+    var layout: TextLayoutResult? = null
     var focused by mutableStateOf(false)
 }
 
@@ -839,13 +850,13 @@ private fun rememberCursorKeeper(item: EItem, transformation: NoteTransformation
         delay(80) // let the keyboard animation settle (each frame restarts this)
         val l = keeper.layout ?: return@LaunchedEffect
         val text = item.tfv.text
-        val shown = transformation.filter(androidx.compose.ui.text.AnnotatedString(text)).offsetMapping
+        val shown = transformation.filter(AnnotatedString(text)).offsetMapping
             .originalToTransformed(item.tfv.selection.end.coerceIn(0, text.length))
             .coerceIn(0, l.layoutInput.text.length)
         val r = l.getCursorRect(shown)
         val above = with(density) { 96.dp.toPx() }
         val below = with(density) { 160.dp.toPx() }
-        keeper.requester.bringIntoView(androidx.compose.ui.geometry.Rect(r.left, r.top - above, r.right, r.bottom + below))
+        keeper.requester.bringIntoView(Rect(r.left, r.top - above, r.right, r.bottom + below))
     }
     return keeper
 }
@@ -858,7 +869,7 @@ private fun TextRow(
     frs: HashMap<Long, FocusRequester>,
     transformation: NoteTransformation,
     placeholder: String?,
-    onLayout: (androidx.compose.ui.text.TextLayoutResult) -> Unit = {},
+    onLayout: (TextLayoutResult) -> Unit = {},
 ) {
     val fr = frs.getOrPut(item.id) { FocusRequester() }
     val keeper = rememberCursorKeeper(item, transformation)
@@ -974,7 +985,7 @@ private fun CheckRow(
             Row(verticalAlignment = Alignment.CenterVertically, modifier = Modifier.offset(x = 18.dp)) {
                 StepButton(UI.Minus, "Less") { s.setQty(b.id, (q - 1).coerceAtLeast(0)) }
                 Text(q.toString(), style = Ty.monoValue, color = if (b.checked) C.done else C.fg, modifier = Modifier.widthIn(min = 22.dp),
-                    textAlign = androidx.compose.ui.text.style.TextAlign.Center)
+                    textAlign = TextAlign.Center)
                 StepButton(UI.PlusBold, "More") { s.setQty(b.id, q + 1) }
             }
         }
@@ -982,7 +993,7 @@ private fun CheckRow(
 }
 
 @Composable
-private fun StepButton(icon: androidx.compose.ui.graphics.vector.ImageVector, description: String, onClick: () -> Unit) {
+private fun StepButton(icon: ImageVector, description: String, onClick: () -> Unit) {
     Box(
         Modifier.size(30.dp).clip(CircleShape).border(1.dp, C.menuBorder, CircleShape).clickable(role = Role.Button, onClick = onClick)
             .semantics { contentDescription = description },
@@ -1110,13 +1121,13 @@ private fun ToolText(
             .combinedClickable(role = Role.Button, onClick = onClick, onLongClick = onLongClick)
             .semantics { contentDescription = description },
         contentAlignment = Alignment.Center,
-    ) { Text(text, style = style.copy(fontFamily = com.example.unutma.ui.theme.Geist), color = if (active) activeColor else C.muted) }
+    ) { Text(text, style = style.copy(fontFamily = Geist), color = if (active) activeColor else C.muted) }
 }
 
 @Composable
 private fun SuggestionChip(
-    icon: androidx.compose.ui.graphics.vector.ImageVector,
-    text: androidx.compose.ui.text.AnnotatedString,
+    icon: ImageVector,
+    text: AnnotatedString,
     tint: Color,
     onClick: () -> Unit,
     onDismiss: (() -> Unit)? = null,
@@ -1150,7 +1161,7 @@ private fun DateOrRemove(
     if (picking) {
         DateTimePicker(current ?: System.currentTimeMillis() + 24L * 60 * 60 * 1000, withTime = withTime, onPicked = { at ->
             if (withTime) onSet(at) else {
-                val c = java.util.Calendar.getInstance().apply { timeInMillis = at; set(java.util.Calendar.HOUR_OF_DAY, hour); set(java.util.Calendar.MINUTE, minute) }
+                val c = Calendar.getInstance().apply { timeInMillis = at; set(Calendar.HOUR_OF_DAY, hour); set(Calendar.MINUTE, minute) }
                 onSet(c.timeInMillis)
             }
             onDismiss()

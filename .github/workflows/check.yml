@@ -29,13 +29,18 @@ jobs:
       - name: The database layout is saved in git
         run: |
           # Room writes app/schemas/…/<version>.json on every build. A new or changed one means the
-          # database changed: it has to be committed (with a Migration).
-          if [ -n "$(git status --porcelain app/schemas)" ]; then
-            echo "::error::The database layout in app/schemas changed. Commit it:"
-            git status --porcelain app/schemas
-            for f in $(git ls-files --others --modified app/schemas); do echo "----- $f"; cat "$f"; done
-            exit 1
-          fi
+          # database changed: it has to be committed (with a Migration). Compared as JSON, so
+          # spacing differences don't count.
+          bad=0
+          for f in $(git ls-files --others --exclude-standard app/schemas); do
+            echo "::error::New database layout $f: commit it."; echo "----- $f"; cat "$f"; echo; bad=1
+          done
+          for f in $(git diff --name-only app/schemas); do
+            if ! python3 -c "import json,subprocess,sys; sys.exit(json.load(open('$f')) != json.loads(subprocess.check_output(['git','show','HEAD:$f'])))"; then
+              echo "::error::The database layout $f changed: commit it (with a Migration)."; echo "----- $f"; cat "$f"; echo; bad=1
+            fi
+          done
+          exit $bad
 
       - name: Android lint
         run: ./gradlew lintDebug --no-daemon

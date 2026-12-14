@@ -1,6 +1,7 @@
 package com.example.unutma.data
 
 import android.content.Context
+import com.example.unutma.util.Lang
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 
@@ -97,7 +98,7 @@ class Prefs private constructor(context: Context) {
             .putBoolean("pin_expanded", s.pinExpanded)
             .apply()
         _state.value = s
-        if (s.language != before) com.example.unutma.util.Lang.set(s.language)
+        if (s.language != before) Lang.set(s.language)
     }
 
     fun flag(key: String): Boolean = sp.getBoolean(key, false)
@@ -127,12 +128,26 @@ class Prefs private constructor(context: Context) {
         sp.getStringSet("done_days_$noteId", null)?.mapNotNull { it.toLongOrNull() }?.toSet() ?: emptySet()
     fun setDoneDays(noteId: Int, days: Set<Long>) =
         sp.edit().putStringSet("done_days_$noteId", days.map { it.toString() }.toSet()).apply()
-    fun clearDoneDays(noteId: Int) = sp.edit().remove("done_days_$noteId").apply()
 
     /** Your own order of notes in a section ("none" or "l<labelId>"), as note ids. */
     fun noteOrder(section: String): List<Int> =
         sp.getString("note_order_$section", null)?.split(',')?.mapNotNull { it.toIntOrNull() } ?: emptyList()
     fun setNoteOrder(section: String, ids: List<Int>) = sp.edit().putString("note_order_$section", ids.joinToString(",")).apply()
+
+    /** A routine's record for today, written at once. [doneDays] / [bestStreak] null = unchanged. */
+    fun saveDay(noteId: Int, progress: String, ticks: String, doneDays: Set<Long>?, bestStreak: Int?) {
+        val e = sp.edit()
+            .putString("progress_$noteId", progress)
+            .putString("ticks_$noteId", ticks)
+        if (doneDays != null) e.putStringSet("done_days_$noteId", doneDays.map { it.toString() }.toSet())
+        if (bestStreak != null) e.putInt("best_streak_$noteId", bestStreak)
+        e.apply()
+    }
+
+    /** Removes a deleted note's routine history and streaks. */
+    fun forgetRoutine(noteId: Int) = sp.edit()
+        .remove("progress_$noteId").remove("ticks_$noteId").remove("done_days_$noteId").remove("best_streak_$noteId")
+        .apply()
 
     fun bestStreak(noteId: Int): Int = sp.getInt("best_streak_$noteId", 0)
     fun setBestStreak(noteId: Int, n: Int) = sp.edit().putInt("best_streak_$noteId", n).apply()
@@ -153,7 +168,7 @@ class Prefs private constructor(context: Context) {
         }
         e.commit()
         _state.value = load()
-        com.example.unutma.util.Lang.set(_state.value.language)
+        Lang.set(_state.value.language)
     }
 
     /** Plain string values (routine progress is kept as a small JSON object). null removes it. */

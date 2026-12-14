@@ -1,6 +1,9 @@
 package com.example.unutma.ui
 
 import android.Manifest
+import android.R
+import android.app.DatePickerDialog
+import android.widget.Toast
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.animation.core.animateFloatAsState
@@ -28,6 +31,7 @@ import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.platform.LocalContext
@@ -54,14 +58,15 @@ import com.example.unutma.notify.CalendarWatch
 import com.example.unutma.ui.theme.C
 import com.example.unutma.ui.theme.Ty
 import com.example.unutma.util.Fmt
+import com.example.unutma.util.Lang
 import com.example.unutma.widget.Widgets
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 import java.text.SimpleDateFormat
+import java.util.Calendar
 import java.util.Date
 import java.util.Locale
-import androidx.compose.ui.focus.focusRequester
 
 private fun dayName(day: Long, today: Long): String {
     val ms = Routines.startOf(day)
@@ -194,14 +199,14 @@ fun CalendarScreen(notes: List<Note>, onOpenNote: (Int) -> Unit, openNewEvent: B
                     SimpleDateFormat("MMM yyyy", Locale.getDefault()).format(Date(Routines.startOf(picked ?: weekStart(pager.currentPage)))).uppercase(),
                     style = Ty.mono, color = C.muted,
                     modifier = Modifier.clip(RoundedCornerShape(8.dp)).clickable(enabled = granted, onClickLabel = "Pick a date") {
-                        val cal = java.util.Calendar.getInstance().apply { timeInMillis = Routines.startOf(picked ?: weekStart(pager.currentPage)) }
-                        android.app.DatePickerDialog(
-                            ctx, android.R.style.Theme_DeviceDefault_Dialog_Alert,
+                        val cal = Calendar.getInstance().apply { timeInMillis = Routines.startOf(picked ?: weekStart(pager.currentPage)) }
+                        DatePickerDialog(
+                            ctx, R.style.Theme_DeviceDefault_Dialog_Alert,
                             { _, y, m, d ->
-                                val ms = java.util.Calendar.getInstance().apply { clear(); set(y, m, d, 12, 0) }.timeInMillis
+                                val ms = Calendar.getInstance().apply { clear(); set(y, m, d, 12, 0) }.timeInMillis
                                 jumpTo(Routines.dayOf(ms))
                             },
-                            cal.get(java.util.Calendar.YEAR), cal.get(java.util.Calendar.MONTH), cal.get(java.util.Calendar.DAY_OF_MONTH),
+                            cal.get(Calendar.YEAR), cal.get(Calendar.MONTH), cal.get(Calendar.DAY_OF_MONTH),
                         ).show()
                     }.padding(horizontal = 4.dp, vertical = 4.dp),
                 )
@@ -307,7 +312,7 @@ fun CalendarScreen(notes: List<Note>, onOpenNote: (Int) -> Unit, openNewEvent: B
             {
                 scope.launch {
                     val ok = withContext(Dispatchers.IO) { Cal.delete(ctx, e.eventId) }
-                    if (!ok) android.widget.Toast.makeText(ctx, com.example.unutma.util.Lang.tr("Couldn't delete that event (the calendar may be read-only)."), android.widget.Toast.LENGTH_LONG).show()
+                    if (!ok) Toast.makeText(ctx, Lang.tr("Couldn't delete that event (the calendar may be read-only)."), Toast.LENGTH_LONG).show()
                     version++; Widgets.refreshAll(ctx)
                 }
             },
@@ -414,7 +419,7 @@ fun EventSheet(notes: List<Note>, day: Long, editing: CalEvent?, onDismiss: () -
                         }
                         if (id != null) Cal.setLinkedNote(ctx, id, noteId)
                         withContext(Dispatchers.Main) {
-                            if (id == null) android.widget.Toast.makeText(ctx, com.example.unutma.util.Lang.tr("Couldn't save the event."), android.widget.Toast.LENGTH_LONG).show()
+                            if (id == null) Toast.makeText(ctx, Lang.tr("Couldn't save the event."), Toast.LENGTH_LONG).show()
                             onSaved(); onDismiss()
                         }
                     }

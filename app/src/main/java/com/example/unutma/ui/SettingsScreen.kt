@@ -1,19 +1,24 @@
 package com.example.unutma.ui
 
 import android.app.Activity
+import android.content.Context
+import android.content.ContextWrapper
 import android.content.Intent
 import android.media.RingtoneManager
 import android.net.Uri
 import android.os.Build
 import android.provider.Settings as AndroidSettings
+import android.widget.Toast
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
+import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.itemsIndexed
 import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.Icon
 import androidx.compose.runtime.*
@@ -21,14 +26,16 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.draw.rotate
+import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.semantics.stateDescription
 import androidx.compose.ui.unit.dp
-import com.example.unutma.data.AppLanguage
-import com.example.unutma.data.ARCHIVE_FOREVER
+import com.example.unutma.R
 import com.example.unutma.data.ARCHIVE_OPTIONS
+import com.example.unutma.data.AppLanguage
 import com.example.unutma.data.Guide
 import com.example.unutma.data.Repo
 import com.example.unutma.data.Settings
@@ -40,6 +47,8 @@ import com.example.unutma.notify.Notifier
 import com.example.unutma.ui.theme.ACCENTS
 import com.example.unutma.ui.theme.C
 import com.example.unutma.ui.theme.Ty
+import com.example.unutma.util.Lang
+import com.example.unutma.widget.Widgets
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
@@ -138,7 +147,7 @@ fun SettingsScreen(
                     Repo.scope.launch {
                         Guide.add(ctx.applicationContext)
                         withContext(Dispatchers.Main) {
-                            android.widget.Toast.makeText(ctx, com.example.unutma.util.Lang.tr("Guide notes added to the Guide label"), android.widget.Toast.LENGTH_SHORT).show()
+                            Toast.makeText(ctx, Lang.tr("Guide notes added to the Guide label"), Toast.LENGTH_SHORT).show()
                         }
                     }
                 }
@@ -146,11 +155,11 @@ fun SettingsScreen(
                 // About: the app's icon, name and version.
                 Row(Modifier.fillMaxWidth().padding(vertical = 12.dp), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(14.dp)) {
                     Box(
-                        Modifier.size(44.dp).clip(androidx.compose.foundation.shape.RoundedCornerShape(12.dp)).background(androidx.compose.ui.graphics.Color(0xFF0E0E12)),
+                        Modifier.size(44.dp).clip(RoundedCornerShape(12.dp)).background(Color(0xFF0E0E12)),
                         contentAlignment = Alignment.Center,
                     ) {
-                        androidx.compose.foundation.Image(
-                            androidx.compose.ui.res.painterResource(com.example.unutma.R.drawable.ic_launcher_foreground), null,
+                        Image(
+                            painterResource(R.drawable.ic_launcher_foreground), null,
                             modifier = Modifier.size(64.dp),
                         )
                     }
@@ -173,18 +182,18 @@ fun SettingsScreen(
             if (v != settings.language) {
                 onChange { it.copy(language = v) }
                 // Widgets and pinned notes are redrawn in the new language, and the screens are rebuilt.
-                com.example.unutma.widget.Widgets.refreshAll(ctx)
+                Widgets.refreshAll(ctx)
                 Repo.scope.launch { Notifier.resyncPins(ctx.applicationContext) }
-                var c: android.content.Context = ctx
-                while (c is android.content.ContextWrapper) { if (c is Activity) { c.recreate(); break }; c = c.baseContext }
+                var c: Context = ctx
+                while (c is ContextWrapper) { if (c is Activity) { c.recreate(); break }; c = c.baseContext }
             }
         }, { languageDialog = false })
     if (widgetSizeDialog) OptionDialog("Widget text size", TextSize.entries.map { it to it.label }, settings.widgetTextSize,
-        { v -> onChange { it.copy(widgetTextSize = v) }; com.example.unutma.widget.Widgets.refreshAll(ctx) }, { widgetSizeDialog = false })
+        { v -> onChange { it.copy(widgetTextSize = v) }; Widgets.refreshAll(ctx) }, { widgetSizeDialog = false })
 }
 
 /** The name of the chosen reminder sound ("Default" when you haven't picked one). */
-private fun soundName(ctx: android.content.Context, uri: String): String {
+private fun soundName(ctx: Context, uri: String): String {
     if (uri.isBlank()) return "Default"
     return try { RingtoneManager.getRingtone(ctx, Uri.parse(uri))?.getTitle(ctx) ?: "Custom" } catch (_: Exception) { "Custom" }
 }

@@ -6,12 +6,13 @@ import android.appwidget.AppWidgetProvider
 import android.content.ComponentName
 import android.content.Context
 import android.content.Intent
-import android.net.Uri
-import android.os.Build
 import android.graphics.Bitmap
 import android.graphics.Canvas
 import android.graphics.Paint
 import android.graphics.RectF
+import android.net.Uri
+import android.os.Build
+import android.os.Bundle
 import android.view.View
 import android.widget.RemoteViews
 import android.widget.RemoteViewsService
@@ -21,7 +22,9 @@ import com.example.unutma.data.Cal
 import com.example.unutma.data.CalEvent
 import com.example.unutma.data.Repo
 import com.example.unutma.data.Routines
+import com.example.unutma.notify.RequestCodes
 import com.example.unutma.util.Fmt
+import com.example.unutma.util.tryOrLog
 import kotlinx.coroutines.launch
 import java.text.SimpleDateFormat
 import java.util.Date
@@ -41,13 +44,15 @@ abstract class CalendarWidgetBase : AppWidgetProvider() {
         }
     }
 
-    override fun onAppWidgetOptionsChanged(context: Context, mgr: AppWidgetManager, id: Int, newOptions: android.os.Bundle) =
+    override fun onAppWidgetOptionsChanged(context: Context, mgr: AppWidgetManager, id: Int, newOptions: Bundle) =
         onUpdate(context, mgr, intArrayOf(id))
 
     open fun afterRender(ctx: Context, mgr: AppWidgetManager, id: Int) {}
 
     fun renderAll(ctx: Context, mgr: AppWidgetManager, ids: IntArray) {
-        for (id in ids) try { mgr.updateAppWidget(id, build(ctx, id)); afterRender(ctx, mgr, id) } catch (_: Exception) {}
+        for (id in ids) {
+            tryOrLog("Couldn't draw a calendar widget") { mgr.updateAppWidget(id, build(ctx, id)); afterRender(ctx, mgr, id) }
+        }
     }
 
     companion object {
@@ -99,8 +104,8 @@ class CalAgendaWidget : CalendarWidgetBase() {
             setTextColor(R.id.w_ca_dow, accent)
             text(R.id.w_ca_day, SimpleDateFormat("d", Locale.getDefault()).format(Date(ms)))
             text(R.id.w_ca_month, SimpleDateFormat("MMM", Locale.getDefault()).format(Date(ms)).uppercase())
-            setOnClickPendingIntent(R.id.w_ca_root, openCalendar(ctx, 80_000 + widgetId))
-            setOnClickPendingIntent(R.id.w_ca_new, newEvent(ctx, 81_000 + widgetId))
+            setOnClickPendingIntent(R.id.w_ca_root, openCalendar(ctx, RequestCodes.AGENDA_OPEN + widgetId))
+            setOnClickPendingIntent(R.id.w_ca_new, newEvent(ctx, RequestCodes.AGENDA_NEW_EVENT + widgetId))
             text(R.id.w_ca_empty,
                 if (Cal.canRead(ctx)) "Nothing in the next $DAYS_AHEAD days" else CONNECT)
             val svc = Intent(ctx, CalAgendaService::class.java).apply {
@@ -118,7 +123,7 @@ class CalAgendaWidget : CalendarWidgetBase() {
             }
             val mutable = if (Build.VERSION.SDK_INT >= 31) PendingIntent.FLAG_MUTABLE else 0
             setPendingIntentTemplate(R.id.w_ca_list,
-                PendingIntent.getActivity(ctx, 84_000 + widgetId, open, PendingIntent.FLAG_UPDATE_CURRENT or mutable))
+                PendingIntent.getActivity(ctx, RequestCodes.AGENDA_OPEN_EVENT + widgetId, open, PendingIntent.FLAG_UPDATE_CURRENT or mutable))
         }
     }
 
@@ -173,13 +178,14 @@ class CalNextWidget : CalendarWidgetBase() {
     override fun build(ctx: Context, widgetId: Int): RemoteViews {
         val now = System.currentTimeMillis()
         return RemoteViews(ctx.packageName, R.layout.widget_cal_next).apply {
-            setOnClickPendingIntent(R.id.w_cn_root, openCalendar(ctx, 82_000 + widgetId))
+            setOnClickPendingIntent(R.id.w_cn_root, openCalendar(ctx, RequestCodes.NEXT_EVENT_OPEN + widgetId))
             if (!Cal.canRead(ctx)) {
                 text(R.id.w_cn_title, "Connect your calendar"); text(R.id.w_cn_time, "in Unutma › Calendar")
                 return@apply
             }
-            val e = Cal.events(ctx, now, now + 60L * 24 * 60 * 60 * 1000).firstOrNull { !it.allDay && it.begin > now }
-                ?: Cal.events(ctx, now, now + 60L * 24 * 60 * 60 * 1000).firstOrNull { it.end > now }
+            // The next timed event; failing that, an all-day one (or one already under way).
+            val coming = Cal.events(ctx, now, now + 60L * 24 * 60 * 60 * 1000)
+            val e = coming.firstOrNull { !it.allDay && it.begin > now } ?: coming.firstOrNull { it.end > now }
             if (e == null) {
                 text(R.id.w_cn_title, "Nothing coming up"); return@apply
             }
@@ -213,7 +219,7 @@ class CalWeekWidget : CalendarWidgetBase() {
         val today = Routines.today()
         val monday = Routines.mondayOf(today)
         return RemoteViews(ctx.packageName, R.layout.widget_cal_week).apply {
-            setOnClickPendingIntent(R.id.w_cw_root, openCalendar(ctx, 83_000 + widgetId))
+            setOnClickPendingIntent(R.id.w_cw_root, openCalendar(ctx, RequestCodes.WEEK_OPEN + widgetId))
             if (!Cal.canRead(ctx)) {
                 setViewVisibility(R.id.w_cw_days, View.GONE); setViewVisibility(R.id.w_cw_empty, View.VISIBLE)
                 text(R.id.w_cw_empty, CONNECT)

@@ -48,49 +48,19 @@ import com.example.unutma.Label
 import com.example.unutma.NOTE_TYPE_LIST
 import com.example.unutma.NOTE_TYPE_TEXT
 import com.example.unutma.Note
-import com.example.unutma.data.Block
 import com.example.unutma.data.Prefs
 import com.example.unutma.data.Routines
 import com.example.unutma.data.SortOrder
-import com.example.unutma.data.checkProgress
-import com.example.unutma.data.hasAudio
-import com.example.unutma.data.hasChecks
-import com.example.unutma.data.hasImage
-import com.example.unutma.data.hasText
-import com.example.unutma.data.noteDisplayTitle
-import com.example.unutma.data.parseBlocks
-import com.example.unutma.data.plainText
-import com.example.unutma.data.previewLine
 import com.example.unutma.ui.theme.C
 import com.example.unutma.ui.theme.Ty
 import com.example.unutma.ui.theme.labelColor
 import com.example.unutma.util.Fmt
-
-/** A note with its parsed body, so the list does not re-parse on every frame. */
-class NoteRow(val note: Note, val blocks: List<Block>) {
-    val title = noteDisplayTitle(note, blocks)
-    val preview = blocks.previewLine()
-    val progress = blocks.checkProgress()
-    val search: String by lazy { (note.title + "\n" + blocks.plainText()).lowercase() }
-    /** The next date this note cares about, for "Coming up first". */
-    val nextDate: Long? = listOfNotNull(note.reminderAt, note.countdownAt, note.expiresAt).minOrNull()
-}
-
-private enum class Filter(val label: String, val test: (NoteRow) -> Boolean) {
-    LISTS("Checklists", { it.blocks.hasChecks() }),
-    TEXT("Text", { it.blocks.hasText() }),
-    REMINDERS("Reminders", { it.note.reminderAt != null }),
-    DATES("Dates", { it.note.countdownAt != null || it.note.expiresAt != null }),
-    IMAGES("Images", { it.blocks.hasImage() }),
-    VOICE("Voice", { it.blocks.hasAudio() }),
-    BAR("In notification bar", { it.note.pinnedToBar }),
-    LOCKED("Locked", { it.note.isLocked }),
-}
+import kotlin.math.abs
 
 @OptIn(ExperimentalFoundationApi::class)
 @Composable
 fun NotesScreen(
-    notes: List<Note>,
+    rows: List<NoteRow>,
     labels: List<Label>,
     sortOrder: SortOrder,
     onOpen: (Note) -> Unit,
@@ -112,19 +82,19 @@ fun NotesScreen(
     /** Label tabs dragged into a new order. */
     onReorderLabels: (List<Label>) -> Unit = {},
 ) {
-    val rows = remember(notes) { notes.map { NoteRow(it, parseBlocks(it)) } }
-    var tab by rememberSaveable { mutableStateOf<Int?>(null) }     // null = All
+    // The label tab picked (null = All); if that label is deleted, back to All.
+    var pickedTab by rememberSaveable { mutableStateOf<Int?>(null) }
+    val tab = pickedTab?.takeIf { id -> labels.any { it.id == id } }
     var menuOpen by remember { mutableStateOf(false) }
     var searching by rememberSaveable { mutableStateOf(false) }
     var query by rememberSaveable { mutableStateOf("") }
-    var filters by remember { mutableStateOf(setOf<Filter>()) }
+    var filters by remember { mutableStateOf(setOf<NoteFilter>()) }
     var selection by remember { mutableStateOf(setOf<Int>()) }
     var selecting by remember { mutableStateOf(false) }
     var fabOpen by remember { mutableStateOf(false) }
     var labelDialog by remember { mutableStateOf(false) }
     var confirmDelete by remember { mutableStateOf(false) }
 
-    if (tab != null && labels.none { it.id == tab }) tab = null
     val inSelection = selecting || selection.isNotEmpty()
 
     BackHandler(enabled = inSelection || searching || fabOpen) {
@@ -137,12 +107,7 @@ fun NotesScreen(
 
     // Filter + search
     val q = query.trim().lowercase()
-    val visible = rows.filter { r ->
-        (tab == null || r.note.labelId == tab) &&
-            (q.isEmpty() || (if (r.note.isLocked) r.note.title.lowercase().contains(q) else r.search.contains(q)) ||
-                labels.firstOrNull { it.id == r.note.labelId }?.name?.lowercase()?.contains(q) == true) &&
-            filters.all { f -> f.test(r) }
-    }
+    val visible = remember(rows, labels, tab, q, filters) { visibleRows(rows, labels, tab, q, filters) }
 
     // Your own order (hold a note and drag it): kept per section in Prefs, used with the "My order" sort.
     val prefs = Prefs.get(LocalContext.current)
@@ -159,38 +124,8 @@ fun NotesScreen(
         else if (sortOrder == SortOrder.CUSTOM) customOrders.getOrPut(key) { prefs.noteOrder(key) }.takeIf { it.isNotEmpty() }
         else null
 
-    fun sorted(list: List<NoteRow>, key: String): List<NoteRow> {
-        orderFor(key)?.let { order ->
-            // Notes not in your order yet (new ones) go on top, newest first.
-            val idx = order.withIndex().associate { it.value to it.index }
-            // Pinned notes always stay above the others, in your order within each group.
-            return list.sortedWith(compareBy<NoteRow> { idx[it.note.id] ?: -1 }.thenByDescending { it.note.updatedAt })
-                .sortedByDescending { it.note.isPinned }
-        }
-        val bySort = when (sortOrder) {
-            SortOrder.CUSTOM -> list.sortedWith(compareByDescending<NoteRow> { it.note.updatedAt }.thenByDescending { it.note.id })
-            SortOrder.NEWEST -> list.sortedWith(compareByDescending<NoteRow> { it.note.updatedAt }.thenByDescending { it.note.id })
-            SortOrder.OLDEST -> list.sortedWith(compareBy<NoteRow> { it.note.updatedAt }.thenBy { it.note.id })
-            SortOrder.TITLE_AZ -> list.sortedBy { it.title.lowercase() }
-            SortOrder.TITLE_ZA -> list.sortedByDescending { it.title.lowercase() }
-            SortOrder.UPCOMING -> list.sortedWith(compareBy<NoteRow> { it.nextDate ?: Long.MAX_VALUE }.thenByDescending { it.note.updatedAt })
-        }
-        return bySort.sortedByDescending { it.note.isPinned } // stable: pinned first, order kept
-    }
-
     // Notes without a label first, then one coloured section per label.
-    data class Section(val key: String, val title: String, val color: Color, val labelId: Int?, val rows: List<NoteRow>)
-    val sections = buildList {
-        if (tab == null) {
-            val r = visible.filter { n -> n.note.labelId == null || labels.none { it.id == n.note.labelId } }
-            if (r.isNotEmpty()) add(Section("none", if (labels.isEmpty()) "Notes" else "No label", C.muted, null, sorted(r, "none")))
-        }
-        for (l in labels) {
-            if (tab != null && tab != l.id) continue
-            val r = visible.filter { it.note.labelId == l.id }
-            if (r.isNotEmpty()) add(Section("l${l.id}", l.name, labelColor(l.color), l.id, sorted(r, "l${l.id}")))
-        }
-    }
+    val sections = noteSections(visible, labels, tab) { list, key -> sortRows(list, sortOrder, orderFor(key)) }
 
     /**
      * Moving a note: while selecting, every row has a drag handle on the right. Drag it up or down
@@ -205,7 +140,7 @@ fun NotesScreen(
                 dragSection = sectionKey; dragOrder = sectionIds
             },
             onDragEnd = {
-                if (dragSection != null && kotlin.math.abs(dragMoved) > 12f) {
+                if (dragSection != null && abs(dragMoved) > 12f) {
                     customOrders[sectionKey] = dragOrder
                     prefs.setNoteOrder(sectionKey, dragOrder)
                     if (sortOrder != SortOrder.CUSTOM) onSortCustom()
@@ -258,8 +193,8 @@ fun NotesScreen(
                             selecting = true
                         },
                         onLabel = { if (selection.isNotEmpty()) labelDialog = true },
-                        allPinned = selection.isNotEmpty() && notes.filter { it.id in selection }.all { it.isPinned },
-                        allLocked = selection.isNotEmpty() && notes.filter { it.id in selection }.all { it.isLocked },
+                        allPinned = selection.isNotEmpty() && rows.filter { it.note.id in selection }.all { it.note.isPinned },
+                        allLocked = selection.isNotEmpty() && rows.filter { it.note.id in selection }.all { it.note.isLocked },
                         onPinTop = { onTogglePinTop(selection); selection = emptySet(); selecting = false },
                         onLock = { onToggleLock(selection); selection = emptySet(); selecting = false },
                         onArchive = { onArchiveNotes(selection); selection = emptySet(); selecting = false },
@@ -289,7 +224,7 @@ fun NotesScreen(
                     Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()).padding(horizontal = 24.dp, vertical = 10.dp),
                     horizontalArrangement = Arrangement.spacedBy(8.dp),
                 ) {
-                    Filter.entries.forEach { f ->
+                    NoteFilter.entries.forEach { f ->
                         FilterChipMini(f.label, f in filters) { filters = if (f in filters) filters - f else filters + f }
                     }
                 }
@@ -298,7 +233,7 @@ fun NotesScreen(
             // ─── Label tabs ───
             if (labels.isNotEmpty()) {
                 Spacer(Modifier.height(if (searching) 6.dp else 22.dp))
-                LabelTabs(labels, tab, { tab = it }, onReorderLabels)
+                LabelTabs(labels, tab, { pickedTab = it }, onReorderLabels)
             }
 
             // ─── Sections ───
@@ -315,12 +250,13 @@ fun NotesScreen(
                     contentPadding = PaddingValues(start = 24.dp, end = 24.dp, top = 22.dp, bottom = 120.dp),
                 ) {
                     sections.forEachIndexed { si, s ->
+                        val color = s.label?.let { labelColor(it.color) } ?: C.muted
                         // Only folds in the All view; a label's own tab always shows its notes.
                         val folded = tab == null && q.isEmpty() && s.key in collapsed
                         item(key = "h_" + s.key) {
                             if (si > 0) Spacer(Modifier.height(22.dp))
                             SectionHeader(
-                                s.title, s.rows.size, s.color,
+                                s.label?.name ?: if (labels.isEmpty()) "Notes" else "No label", s.rows.size, color,
                                 collapsed = folded,
                                 onToggle = if (tab == null && q.isEmpty()) ({ toggleSection(s.key) }) else null,
                             )
@@ -335,9 +271,9 @@ fun NotesScreen(
                                     .background(if (dragging) C.bg else Color.Transparent)
                             ) {
                                 NoteRowView(
-                                    r, s.color,
+                                    r, color,
                                     // Progress ring: the label's colour, or the accent colour for notes without a label.
-                                    ringColor = if (s.labelId != null) s.color else C.accent,
+                                    ringColor = if (s.label != null) color else C.accent,
                                     selected = r.note.id in selection,
                                     onClick = {
                                         if (inSelection) selection = if (r.note.id in selection) selection - r.note.id else selection + r.note.id

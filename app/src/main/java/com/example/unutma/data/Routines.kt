@@ -5,12 +5,12 @@ import com.example.unutma.Note
 import com.example.unutma.RESET_DAILY
 import com.example.unutma.RESET_NONE
 import com.example.unutma.RESET_WEEKLY
+import com.example.unutma.util.Days
+import com.example.unutma.util.Fmt
 import com.example.unutma.util.Lang
 import com.example.unutma.util.tryOrLog
 import org.json.JSONArray
 import org.json.JSONObject
-import java.util.Calendar
-import java.util.TimeZone
 
 /**
  * Routines: checklists that untick themselves on a schedule, with a streak.
@@ -27,22 +27,17 @@ import java.util.TimeZone
  * what the streak, the best streak and the week squares are worked out from.
  */
 object Routines {
-    private const val DAY = 24L * 60 * 60 * 1000
-
     // ─── Days ────────────────────────────────────────────────────────────────
 
-    /** A time as a whole number of days, in the phone's time zone. */
-    fun dayOf(ms: Long): Long = (ms + TimeZone.getDefault().getOffset(ms)) / DAY
-    fun today(): Long = dayOf(System.currentTimeMillis())
+    /** A time as a whole number of days, in the phone's time zone (see [Days]). */
+    fun dayOf(ms: Long): Long = Days.of(ms)
+    fun today(): Long = Days.today()
 
     /** Local midnight at the start of [day]. */
-    fun startOf(day: Long): Long {
-        val guess = day * DAY
-        return guess - TimeZone.getDefault().getOffset(guess)
-    }
+    fun startOf(day: Long): Long = Days.startOf(day)
 
-    /** 1 = Monday … 7 = Sunday. Day 0 (1 Jan 1970) was a Thursday. */
-    fun weekday(day: Long): Int = (((day + 3) % 7 + 7) % 7 + 1).toInt()
+    /** 1 = Monday … 7 = Sunday. */
+    fun weekday(day: Long): Int = Days.date(day).dayOfWeek.value
     fun mondayOf(day: Long): Long = day - (weekday(day) - 1)
 
     // ─── Schedules ───────────────────────────────────────────────────────────
@@ -60,13 +55,12 @@ object Routines {
     /** The start date of an "EVERY" or "MONTHLY" schedule, if it has one. */
     fun startDay(mode: String): Long? = every(mode)?.second ?: monthlyFrom(mode)
 
-    private fun calOf(day: Long): Calendar = Calendar.getInstance().apply { timeInMillis = startOf(day) + 12 * 60 * 60 * 1000L }
-    fun dayOfMonth(day: Long): Int = calOf(day).get(Calendar.DAY_OF_MONTH)
+    fun dayOfMonth(day: Long): Int = Days.date(day).dayOfMonth
 
     /** Is [day] the day of the month a monthly routine falls on? (31st in a 30-day month → the 30th.) */
     private fun monthlyOn(dom: Int, day: Long): Boolean {
-        val c = calOf(day)
-        return c.get(Calendar.DAY_OF_MONTH) == minOf(dom, c.getActualMaximum(Calendar.DAY_OF_MONTH))
+        val d = Days.date(day)
+        return d.dayOfMonth == minOf(dom, d.lengthOfMonth())
     }
 
     fun weekdays(mode: String): Set<Int> =
@@ -101,7 +95,7 @@ object Routines {
     /** " (from 5 Dec)" while the start date is still ahead. */
     private fun startNote(mode: String): String {
         val from = startDay(mode) ?: return ""
-        return if (from > today()) " (from ${com.example.unutma.util.Fmt.dayMonth(startOf(from))})" else ""
+        return if (from > today()) " (from ${Fmt.dayMonth(startOf(from))})" else ""
     }
 
     private val DAYS_EN = listOf("Mon", "Tue", "Wed", "Thu", "Fri", "Sat", "Sun")

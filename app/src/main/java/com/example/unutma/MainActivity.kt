@@ -25,9 +25,9 @@ import androidx.compose.foundation.isSystemInDarkTheme
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.runtime.*
-import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalContext
+import androidx.lifecycle.viewmodel.compose.viewModel
 import com.example.unutma.data.Guide
 import com.example.unutma.data.Prefs
 import com.example.unutma.data.Repo
@@ -52,21 +52,8 @@ import com.example.unutma.ui.rememberRoutines
 import com.example.unutma.ui.theme.C
 import com.example.unutma.ui.theme.UnutmaTheme
 import com.example.unutma.util.Lang
-import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.flow.filterNotNull
 import kotlinx.coroutines.launch
-import kotlinx.coroutines.withContext
-
-/** The screens of the app. */
-sealed interface Route {
-    data object Notes : Route
-    data class Edit(val target: EditorTarget) : Route
-    data object Settings : Route
-    data object Archive : Route
-    data object Deleted : Route
-    data object Help : Route
-    data class Labels(val create: Boolean = false) : Route
-}
 
 class MainActivity : ComponentActivity() {
     companion object {
@@ -151,42 +138,33 @@ class MainActivity : ComponentActivity() {
     }
 }
 
+/** The app's screens: the home tabs (Notes, Routines, Calendar) and whatever is opened on top. */
 @Composable
 fun UnutmaApp(settings: Settings, incoming: MutableState<Intent?>, unlock: (() -> Unit) -> Unit) {
     val ctx = LocalContext.current
-    val scope = rememberCoroutineScope()
-    val notes by remember { Repo.notes(ctx).observeActive() }.collectAsState(initial = emptyList())
-    val archived by remember { Repo.notes(ctx).observeArchived() }.collectAsState(initial = emptyList())
-    val labels by remember { Repo.labels(ctx).observeAll() }.collectAsState(initial = emptyList())
-    val stack = remember { mutableStateListOf<Route>(Route.Notes) }
-    var homeTab by rememberSaveable { mutableStateOf(HomeTab.NOTES) }
+    val vm: AppViewModel = viewModel()
+    val notes by vm.notes.collectAsState()
+    val rows by vm.rows.collectAsState()
+    val archived by vm.archived.collectAsState()
+    val labels by vm.labels.collectAsState()
     var newEventRequested by remember { mutableStateOf(false) }
+    fun toast(text: String, long: Boolean = false) =
+        Toast.makeText(ctx, Lang.tr(text), if (long) Toast.LENGTH_LONG else Toast.LENGTH_SHORT).show()
 
-    fun push(r: Route) { stack.add(r) }
-    fun pop() { if (stack.size > 1) stack.removeAt(stack.lastIndex) }
-    fun openEditor(t: EditorTarget) {
-        // Opening a note from another note replaces the editor instead of stacking many.
-        if (stack.last() is Route.Edit) stack[stack.lastIndex] = Route.Edit(t) else push(Route.Edit(t))
-    }
-
+    /** Locked notes ask for the fingerprint or screen lock first. */
     fun open(note: Note) {
-        if (note.isLocked) unlock { openEditor(EditorTarget(note.id)) } else openEditor(EditorTarget(note.id))
+        if (note.isLocked) unlock { vm.openEditor(EditorTarget(note.id)) } else vm.openEditor(EditorTarget(note.id))
     }
 
     val speech = rememberLauncherForActivityResult(ActivityResultContracts.StartActivityForResult()) { r ->
         val text = r.data?.getStringArrayListExtra(RecognizerIntent.EXTRA_RESULTS)?.firstOrNull()
-        if (!text.isNullOrBlank()) scope.launch {
-            val n = Repo.createFromSpeech(ctx, text, preferList = false)
-            openEditor(EditorTarget(n.id))
-        }
+        if (!text.isNullOrBlank()) vm.createFromSpeech(text)
     }
     fun talk() {
         val i = Intent(RecognizerIntent.ACTION_RECOGNIZE_SPEECH)
             .putExtra(RecognizerIntent.EXTRA_LANGUAGE_MODEL, RecognizerIntent.LANGUAGE_MODEL_FREE_FORM)
-            .putExtra(RecognizerIntent.EXTRA_PROMPT, "Say a note — or “shopping list eggs, milk and bread”")
-        try { speech.launch(i) } catch (_: ActivityNotFoundException) {
-            Toast.makeText(ctx, Lang.tr("Speech recognition isn't available on this phone."), Toast.LENGTH_LONG).show()
-        }
+            .putExtra(RecognizerIntent.EXTRA_PROMPT, Lang.tr("Say a note — or “shopping list eggs, milk and bread”"))
+        try { speech.launch(i) } catch (_: ActivityNotFoundException) { toast("Speech recognition isn't available on this phone.", long = true) }
     }
 
     fun feedback() {
@@ -194,127 +172,112 @@ fun UnutmaApp(settings: Settings, incoming: MutableState<Intent?>, unlock: (() -
             data = Uri.parse("mailto:")
             putExtra(Intent.EXTRA_SUBJECT, "Unutma – feedback")
         }
-        try { ctx.startActivity(i) } catch (_: ActivityNotFoundException) {
-            Toast.makeText(ctx, Lang.tr("No email app found."), Toast.LENGTH_SHORT).show()
-        }
+        try { ctx.startActivity(i) } catch (_: ActivityNotFoundException) { toast("No email app found.") }
     }
 
     // Widgets and notifications. Collected (not keyed on the intent) so clearing `incoming` can't cancel
     // the note lookup halfway — that used to leave you on the notes list instead of the note.
     LaunchedEffect(Unit) {
         snapshotFlow { incoming.value }.filterNotNull().collect { i ->
-        incoming.value = null
-        when (i.action) {
-            MainActivity.ACTION_OPEN_NOTE -> {
-                val id = i.getIntExtra(Notifier.EXTRA_NOTE_ID, -1)
-                val n = if (id > 0) Repo.notes(ctx).get(id) else null
-                if (n != null && !n.isArchived) { stack.retainAll { it == Route.Notes }; open(n) }
+            incoming.value = null
+            when (i.action) {
+                MainActivity.ACTION_OPEN_NOTE -> {
+                    val id = i.getIntExtra(Notifier.EXTRA_NOTE_ID, -1)
+                    val n = if (id > 0) Repo.notes(ctx).get(id) else null
+                    if (n != null && !n.isArchived) { vm.home(); open(n) }
+                }
+                MainActivity.ACTION_NEW_NOTE -> { vm.home(); vm.openEditor(EditorTarget(0, NOTE_TYPE_TEXT)) }
+                MainActivity.ACTION_NEW_LIST -> { vm.home(); vm.openEditor(EditorTarget(0, NOTE_TYPE_LIST)) }
+                MainActivity.ACTION_NEW_PHOTO -> { vm.home(); vm.openEditor(EditorTarget(0, NOTE_TYPE_TEXT, photo = true)) }
+                MainActivity.ACTION_VOICE -> talk()
+                MainActivity.ACTION_OPEN_CALENDAR -> { vm.home(); vm.showTab(HomeTab.CALENDAR) }
+                MainActivity.ACTION_NEW_EVENT -> { vm.home(); vm.showTab(HomeTab.CALENDAR); newEventRequested = true }
+                MainActivity.ACTION_OPEN_ROUTINES -> { vm.home(); vm.showTab(HomeTab.ROUTINES) }
             }
-            MainActivity.ACTION_NEW_NOTE -> { stack.retainAll { it == Route.Notes }; openEditor(EditorTarget(0, NOTE_TYPE_TEXT)) }
-            MainActivity.ACTION_NEW_LIST -> { stack.retainAll { it == Route.Notes }; openEditor(EditorTarget(0, NOTE_TYPE_LIST)) }
-            MainActivity.ACTION_NEW_PHOTO -> { stack.retainAll { it == Route.Notes }; openEditor(EditorTarget(0, NOTE_TYPE_TEXT, photo = true)) }
-            MainActivity.ACTION_VOICE -> talk()
-            MainActivity.ACTION_OPEN_CALENDAR -> { stack.retainAll { it == Route.Notes }; homeTab = HomeTab.CALENDAR }
-            MainActivity.ACTION_NEW_EVENT -> { stack.retainAll { it == Route.Notes }; homeTab = HomeTab.CALENDAR; newEventRequested = true }
-            MainActivity.ACTION_OPEN_ROUTINES -> { stack.retainAll { it == Route.Notes }; homeTab = HomeTab.ROUTINES }
-        }
         }
     }
     // Back from Routines or Calendar goes to Notes first.
-    BackHandler(enabled = stack.size == 1 && homeTab != HomeTab.NOTES) { homeTab = HomeTab.NOTES }
-
-    BackHandler(enabled = stack.size > 1) { pop() }
-
-    val routines = rememberRoutines(notes, labels)
-    fun tick(n: Note, index: Int) { Repo.scope.launch { Repo.toggleCheck(ctx, n.id, index) } }
+    BackHandler(enabled = vm.stack.size == 1 && vm.homeTab != HomeTab.NOTES) { vm.showTab(HomeTab.NOTES) }
+    BackHandler(enabled = vm.stack.size > 1) { vm.pop() }
 
     Box(Modifier.fillMaxSize().background(C.bg)) {
-        when (val r = stack.last()) {
-            Route.Notes -> HomeScaffold(homeTab, { homeTab = it }) {
-            when (homeTab) {
-            HomeTab.ROUTINES -> RoutinesScreen(routines, onOpen = ::open, onTick = ::tick)
-            HomeTab.CALENDAR -> CalendarScreen(
-                notes,
-                onOpenNote = { id -> notes.firstOrNull { it.id == id }?.let(::open) },
-                openNewEvent = newEventRequested,
-                onNewEventShown = { newEventRequested = false },
-            )
-            // "All" lists just your notes: events live in the Calendar tab, routines in the Routines tab.
-            HomeTab.NOTES -> NotesScreen(
-                notes = notes,
-                labels = labels,
-                sortOrder = settings.sortOrder,
-                onOpen = ::open,
-                onNew = { type, labelId -> openEditor(EditorTarget(0, type, labelId)) },
-                onVoice = ::talk,
-                onArchive = { push(Route.Archive) },
-                onDeleted = { push(Route.Deleted) },
-                onReorderLabels = { list -> Repo.scope.launch { Repo.reorderLabels(ctx, list) } },
-                onSortCustom = {
-                    Prefs.get(ctx).update { it.copy(sortOrder = SortOrder.CUSTOM) }
-                    Toast.makeText(ctx, Lang.tr("Sorted by your order now. Change it in Settings › Sort order."), Toast.LENGTH_SHORT).show()
-                },
-                onLabels = { push(Route.Labels(create = labels.isEmpty())) },
-                onSettings = { push(Route.Settings) },
-                onFeedback = ::feedback,
-                onSetLabel = { ids, labelId -> Repo.scope.launch { Repo.setLabel(ctx, ids, labelId) } },
-                onTogglePinTop = { ids -> Repo.scope.launch { Repo.togglePinTop(ctx, ids) } },
-                onToggleLock = { ids ->
-                    val chosen = notes.filter { it.id in ids }
-                    if (chosen.isNotEmpty() && chosen.all { it.isLocked }) {
-                        // Unlocking needs the fingerprint / screen lock first (it also lets the notes be decrypted).
-                        unlock {
-                            Repo.scope.launch {
-                                val ok = Repo.unlockNotes(ctx, chosen.map { it.id })
-                                if (!ok) withContext(Dispatchers.Main) {
-                                    Toast.makeText(ctx, Lang.tr("Some notes couldn't be unlocked. Try again."), Toast.LENGTH_LONG).show()
-                                }
-                            }
-                        }
-                    } else Repo.scope.launch { Repo.lock(ctx, ids) }
-                },
-                onArchiveNotes = { ids -> Repo.scope.launch { Repo.archive(ctx, ids, deleted = false) } },
-                onDeleteNotes = { ids -> Repo.scope.launch { Repo.delete(ctx, ids) } },
-                onCreateLabelFor = { ids, name, color ->
-                    Repo.scope.launch { Repo.setLabel(ctx, ids, Repo.addLabel(ctx, name, color)) }
-                },
-            )
-            }
+        when (val r = vm.stack.last()) {
+            Route.Notes -> HomeScaffold(vm.homeTab, vm::showTab) {
+                when (vm.homeTab) {
+                    HomeTab.ROUTINES -> RoutinesScreen(rememberRoutines(notes, labels), onOpen = ::open, onTick = vm::toggleCheck)
+                    HomeTab.CALENDAR -> CalendarScreen(
+                        notes,
+                        onOpenNote = { id -> notes.firstOrNull { it.id == id }?.let(::open) },
+                        openNewEvent = newEventRequested,
+                        onNewEventShown = { newEventRequested = false },
+                    )
+                    // Just your notes: events live in the Calendar tab, routines in the Routines tab.
+                    HomeTab.NOTES -> NotesScreen(
+                        rows = rows,
+                        labels = labels,
+                        sortOrder = settings.sortOrder,
+                        onOpen = ::open,
+                        onNew = { type, labelId -> vm.openEditor(EditorTarget(0, type, labelId)) },
+                        onVoice = ::talk,
+                        onArchive = { vm.push(Route.Archive) },
+                        onDeleted = { vm.push(Route.Deleted) },
+                        onReorderLabels = vm::reorderLabels,
+                        onSortCustom = {
+                            Prefs.get(ctx).update { it.copy(sortOrder = SortOrder.CUSTOM) }
+                            toast("Sorted by your order now. Change it in Settings › Sort order.")
+                        },
+                        onLabels = { vm.push(Route.Labels(create = labels.isEmpty())) },
+                        onSettings = { vm.push(Route.Settings) },
+                        onFeedback = ::feedback,
+                        onSetLabel = vm::setLabel,
+                        onTogglePinTop = vm::togglePinTop,
+                        onToggleLock = { ids ->
+                            val chosen = notes.filter { it.id in ids }
+                            if (chosen.isNotEmpty() && chosen.all { it.isLocked }) {
+                                // Unlocking needs the fingerprint / screen lock first (it also lets the notes be decrypted).
+                                unlock { vm.unlock(ids) { ok -> if (!ok) toast("Some notes couldn't be unlocked. Try again.", long = true) } }
+                            } else vm.lock(ids)
+                        },
+                        onArchiveNotes = vm::archive,
+                        onDeleteNotes = vm::delete,
+                        onCreateLabelFor = vm::createLabelFor,
+                    )
+                }
             }
             is Route.Edit -> EditorScreen(
                 target = r.target,
                 labels = labels,
                 allNotes = notes,
-                onBack = ::pop,
+                onBack = vm::pop,
                 onOpenLink = { title ->
                     val found = notes.firstOrNull { noteDisplayTitle(it).equals(title, ignoreCase = true) }
-                    if (found != null) open(found) else openEditor(EditorTarget(0, NOTE_TYPE_TEXT, title = title))
+                    if (found != null) open(found) else vm.openEditor(EditorTarget(0, NOTE_TYPE_TEXT, title = title))
                 },
-                onManageLabels = { push(Route.Labels()) },
+                onManageLabels = { vm.push(Route.Labels()) },
                 unlock = unlock,
             )
-            Route.Settings -> SettingsScreen(settings, { change -> Prefs.get(ctx).update(change) }, ::pop, ::feedback, onHelp = { push(Route.Help) }, unlock = unlock)
-            Route.Help -> HelpScreen(::pop)
+            Route.Settings -> SettingsScreen(settings, { change -> Prefs.get(ctx).update(change) }, vm::pop, ::feedback, onHelp = { vm.push(Route.Help) }, unlock = unlock)
+            Route.Help -> HelpScreen(vm::pop)
             Route.Archive, Route.Deleted -> ArchiveScreen(
                 // Archive = put away on purpose (kept); Recently deleted = deleted (removed after a while).
                 notes = archived.filter { (it.deletedAt != null) == (r == Route.Deleted) },
                 labels = labels,
                 archiveDays = settings.archiveDays,
                 deletedView = r == Route.Deleted,
-                onBack = ::pop,
-                onRestore = { n -> Repo.scope.launch { Repo.restore(ctx, listOf(n.id)) } },
-                onDelete = { ids -> Repo.scope.launch { Repo.delete(ctx, ids) } },
-                onDeleteForever = { ids -> Repo.scope.launch { Repo.deleteForever(ctx, ids) } },
+                onBack = vm::pop,
+                onRestore = { n -> vm.restore(n.id) },
+                onDelete = vm::delete,
+                onDeleteForever = vm::deleteForever,
             )
             is Route.Labels -> LabelsScreen(
                 startCreating = r.create,
                 labels = labels,
                 counts = notes.groupingBy { it.labelId ?: -1 }.eachCount(),
-                onBack = ::pop,
-                onAdd = { name, color -> Repo.scope.launch { Repo.addLabel(ctx, name, color) } },
-                onUpdate = { l -> Repo.scope.launch { Repo.updateLabel(ctx, l) } },
-                onDelete = { l -> Repo.scope.launch { Repo.deleteLabel(ctx, l) } },
-                onReorder = { list -> Repo.scope.launch { Repo.reorderLabels(ctx, list) } },
+                onBack = vm::pop,
+                onAdd = vm::addLabel,
+                onUpdate = vm::updateLabel,
+                onDelete = vm::deleteLabel,
+                onReorder = vm::reorderLabels,
             )
         }
     }

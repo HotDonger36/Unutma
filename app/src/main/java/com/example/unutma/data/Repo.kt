@@ -119,7 +119,7 @@ object Repo {
         Alarms.syncNote(ctx, note)
         val labelKey = note.labelId?.let { id -> labels(ctx).all().firstOrNull { it.id == id }?.color }
         Notifier.syncPin(ctx, note, labelKey)
-        if (refreshWidgets) Widgets.refreshAll(ctx)
+        if (refreshWidgets) Widgets.refreshForNote(ctx, note.id)
     }
 
     /** Delete = move to Recently deleted; it is purged after the time set in Settings. */

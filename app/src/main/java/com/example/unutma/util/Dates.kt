@@ -64,23 +64,11 @@ object Fmt {
     }
 
     /** Whole calendar days from [from] to [to] (midnight to midnight). */
-    fun daysBetween(from: Long, to: Long): Long {
-        val a = startOfDay(from)
-        val b = startOfDay(to)
-        return Math.round((b - a).toDouble() / DAY)
-    }
+    fun daysBetween(from: Long, to: Long): Long = Days.of(to) - Days.of(from)
 
-    fun startOfDay(ms: Long): Long = Calendar.getInstance().apply {
-        timeInMillis = ms
-        set(Calendar.HOUR_OF_DAY, 0); set(Calendar.MINUTE, 0)
-        set(Calendar.SECOND, 0); set(Calendar.MILLISECOND, 0)
-    }.timeInMillis
+    fun startOfDay(ms: Long): Long = Days.startOf(Days.of(ms))
 
-    fun sameYear(a: Long, b: Long): Boolean {
-        val ca = Calendar.getInstance().apply { timeInMillis = a }
-        val cb = Calendar.getInstance().apply { timeInMillis = b }
-        return ca.get(Calendar.YEAR) == cb.get(Calendar.YEAR)
-    }
+    fun sameYear(a: Long, b: Long): Boolean = Days.date(Days.of(a)).year == Days.date(Days.of(b)).year
 
     /** "Soon" items are highlighted in their label colour on the notes screen. */
     fun isSoon(ms: Long, days: Int = 7, now: Long = System.currentTimeMillis()): Boolean =

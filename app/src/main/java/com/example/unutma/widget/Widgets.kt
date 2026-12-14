@@ -36,6 +36,7 @@ import com.example.unutma.notify.RequestCodes
 import com.example.unutma.ui.theme.swatch
 import com.example.unutma.util.Fmt
 import com.example.unutma.util.logWarn
+import com.example.unutma.util.tryOrLog
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.runBlocking
 
@@ -49,7 +50,26 @@ object Widgets {
         DailyListWidget::class.java, RingListWidget::class.java, NextUpWidget::class.java, StreakWidget::class.java,
     )
 
-    /** Redraws every widget. Called after any change to a note. */
+    /**
+     * Redraws only what one note's change can affect: the widgets showing that note and the notes
+     * list widget. (Calendar widgets follow the calendar through CalendarWatch.)
+     */
+    fun refreshForNote(ctx: Context, noteId: Int) {
+        val app = ctx.applicationContext
+        Repo.scope.launch {
+            tryOrLog("Couldn't redraw the widgets") {
+                val mgr = AppWidgetManager.getInstance(app)
+                val p = Prefs.get(app)
+                NotesListWidget.refresh(app, mgr)
+                for (cls in noteProviders) {
+                    val ids = mgr.getAppWidgetIds(ComponentName(app, cls)).filter { p.widgetNote(it) == noteId }.toIntArray()
+                    if (ids.isNotEmpty()) cls.getDeclaredConstructor().newInstance().renderAll(app, mgr, ids)
+                }
+            }
+        }
+    }
+
+    /** Redraws every widget (after changes to many notes, labels or settings, and once a day). */
     fun refreshAll(ctx: Context) {
         val app = ctx.applicationContext
         Repo.scope.launch {

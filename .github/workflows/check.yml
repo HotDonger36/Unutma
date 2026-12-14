@@ -21,10 +21,19 @@ jobs:
 
       - uses: gradle/actions/setup-gradle@v4
 
-      - name: Build and run the unit tests
+      - name: Download the build's plugins
         run: |
+          # The Gradle plugin portal sometimes fails to answer; try up to three times before giving up.
           chmod +x gradlew
-          ./gradlew assembleDebug testDebugUnitTest --no-daemon --stacktrace
+          for attempt in 1 2 3; do
+            ./gradlew help --no-daemon --quiet && exit 0
+            echo "Attempt $attempt failed, trying again in 20 seconds."
+            sleep 20
+          done
+          exit 1
+
+      - name: Build and run the unit tests
+        run: ./gradlew assembleDebug testDebugUnitTest --no-daemon --stacktrace
 
       - name: The database layout is saved in git
         run: |
